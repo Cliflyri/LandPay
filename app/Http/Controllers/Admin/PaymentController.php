@@ -263,13 +263,20 @@ class PaymentController extends Controller
         $monthlyServiceFeeSummary = $this->monthlyServiceFeeHistory
             ->summaryForMonth($plan, $selectedDate);
 
+        $scheduledFeeDate = $monthlyServiceFeeSummary['hasAssessment']
+            ? null
+            : app(\App\Services\AutomaticInvoiceService::class)->nextDate($plan, $selectedDate->copy()->startOfMonth());
+        $monthlyServiceFeeSummary['scheduledDate'] = $scheduledFeeDate?->isSameMonth($selectedDate)
+            ? $scheduledFeeDate->format('n/j/y')
+            : null;
+
         return view('admin.payments.create', [
             'plan' => $plan,
             'primaryClientName' => $primaryClientName,
             'preview' => $preview,
             'input' => $input,
             'monthlyServiceFeeSummary' => $monthlyServiceFeeSummary,
-            'defaultServiceFee' => number_format(($monthlyServiceFeeSummary['hasAssessment'] ? 0 : $monthlyServiceFeeSummary['remaining']) / 100, 2, '.', ''),
+            'defaultServiceFee' => '0.00',
             'contractBalance' => $this->balances->contractBalance($plan),
             'invoiceBalance' => $invoiceBalance,
             'uninvoicedFirstPaymentDue' => $uninvoicedFirstPaymentDue,

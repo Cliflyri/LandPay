@@ -19,7 +19,16 @@
                 class="fw-semibold"
             @endif
         >
+            @if(!$monthlyServiceFeeSummary['hasAssessment'] && array_key_exists('scheduledDate', $monthlyServiceFeeSummary))
+                Scheduled fee: {{ \App\Support\Money::format($monthlyServiceFeeSummary['assessed']) }} &mdash; Not yet invoiced.
+                @if($monthlyServiceFeeSummary['scheduledDate'])
+                    Scheduled {{ $monthlyServiceFeeSummary['scheduledDate'] }}.
+                @else
+                    No invoice scheduled for this month.
+                @endif
+            @else
             Assessed: {{ \App\Support\Money::format($monthlyServiceFeeSummary['assessed']) }} &middot; Applied: {{ \App\Support\Money::format($monthlyServiceFeeSummary['total']) }} &middot; Remaining: {{ \App\Support\Money::format($monthlyServiceFeeSummary['remaining']) }}
+            @endif
         </span>
 
     </div>
