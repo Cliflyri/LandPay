@@ -25,6 +25,9 @@
                     <a href="{{route('admin.invoices.show',$notice->invoice)}}">{{$notice->invoice->invoice_number}}</a>
                     on {{$notice->invoice->first_viewed_at?->format('M j, Y \a\t g:i A') ?? $notice->created_at->format('M j, Y \a\t g:i A')}}.
                 </p>
+            @elseif($notice->type === 'client_payment_announced' && $notice->client && $notice->paymentIntent?->paymentPlan)
+                @php($intent = $notice->paymentIntent)
+                <p class="mb-0"><a href="{{route('admin.clients.show',$notice->client)}}">{{$notice->client->organization_name ?: trim($notice->client->first_name.' '.$notice->client->last_name)}}</a> intends to pay {{\App\Support\Money::format($intent->amount)}} by {{app(\App\Services\PaymentMethodConfigurationService::class)->method($intent->method)['name']}} for plan <a href="{{route('admin.plans.show',$intent->paymentPlan)}}">{{$intent->paymentPlan->plan_number}}</a>. Intended application: {{$intent->invoice_id ? 'invoice '.$intent->invoice?->invoice_number : 'all open invoices, oldest due first'}}.</p>
             @elseif($notice->type === 'online_payment_received' && $notice->client && $notice->paymentIntent?->payment)
                 <p class="mb-0"><a href="{{route('admin.clients.show',$notice->client)}}">{{trim($notice->client->first_name.' '.$notice->client->last_name)}}</a> paid <a href="{{route('admin.payments.show',$notice->paymentIntent->payment)}}">{{\App\Support\Money::format($notice->paymentIntent->amount)}}</a> by {{str($notice->paymentIntent->provider)->title()}} on {{$notice->paymentIntent->payment->received_date->format('M j, Y')}}. Payment posted successfully.</p>
             @elseif($notice->type === 'draft_contract_setup' && $notice->client && $notice->paymentPlan)

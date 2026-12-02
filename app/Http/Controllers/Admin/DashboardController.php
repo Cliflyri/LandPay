@@ -98,7 +98,7 @@ class DashboardController extends Controller
     private function notices()
     {
         return AdminNotice::query()->whereNull('dismissed_at')
-            ->with(['client', 'paymentPlan', 'changeRequest', 'paymentIntent.payment', 'secureMessageThread', 'sharedDocument', 'improvementUpdate.improvement', 'invoice'])
+            ->with(['client', 'paymentPlan', 'changeRequest', 'paymentIntent.payment', 'paymentIntent.paymentPlan', 'paymentIntent.invoice', 'secureMessageThread', 'sharedDocument', 'improvementUpdate.improvement', 'invoice'])
             ->latest()->get();
     }
 
