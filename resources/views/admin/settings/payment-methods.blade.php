@@ -2,20 +2,21 @@
 @section('title','Payment methods | LandPay')
 @section('body_class','admin-page')
 @section('content')
+@php($publicTab = request('tab') === 'public')
 <section class="admin-section"><div class="container-fluid dashboard-container">
 <div class="admin-heading"><div><span class="eyebrow eyebrow-dark">Administration</span><h1>Settings</h1><p class="mb-0">Configure payment methods, providers, and public payments.</p></div></div>
 @include('admin.settings.navigation', ['activeSettings' => 'payments'])
 @if(session('success'))<div class="alert alert-success mt-4">{{session('success')}}</div>@endif
 @if($errors->any())<div class="alert alert-danger mt-4">{{$errors->first()}}</div>@endif
 <ul class="nav nav-tabs settings-tabs mt-4" role="tablist">
-<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#pay-general">General</button></li>
-<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pay-public">Public payments</button></li>
+<li class="nav-item"><button class="nav-link {{ $publicTab ? '' : 'active' }}" data-bs-toggle="tab" data-bs-target="#pay-general">General</button></li>
+<li class="nav-item"><button class="nav-link {{ $publicTab ? 'active' : '' }}" data-bs-toggle="tab" data-bs-target="#pay-public">Public payments</button></li>
 @foreach($methods as $method)<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pay-{{$method['key']}}">{{$method['name']}}</button></li>@endforeach
 <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pay-square">Square</button></li><li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#pay-stripe">Stripe</button></li>
 </ul>
 <div class="tab-content">
 @include('admin.settings.public-payments')
-<div class="tab-pane fade show active" id="pay-general"><div class="admin-next-card mt-4"><h2>Client payment access</h2><form method="post" action="{{route('admin.payment-methods.general.update')}}" class="row g-3">@csrf @method('put')
+<div class="tab-pane fade {{ $publicTab ? '' : 'show active' }}" id="pay-general"><div class="admin-next-card mt-4"><h2>Client payment access</h2><form method="post" action="{{route('admin.payment-methods.general.update')}}" class="row g-3">@csrf @method('put')
 <div class="col-12 form-check form-switch"><input type="hidden" name="enabled" value="0"><input class="form-check-input" type="checkbox" name="enabled" value="1" id="client-payments" @checked($general['enabled'])><label class="form-check-label" for="client-payments">Enable Make a payment in the client portal</label></div>
 <div class="col-12 form-check form-switch"><input type="hidden" name="allow_custom_amount" value="0"><input class="form-check-input" type="checkbox" name="allow_custom_amount" value="1" id="custom-amount" @checked($general['allow_custom_amount'])><label class="form-check-label" for="custom-amount">Allow clients to enter a different amount</label></div>
 <div class="col-md-6"><label class="form-label">Card provider</label><select class="form-select" name="card_provider"><option value="disabled">Disabled</option><option value="square" @selected($general['card_provider']==='square')>Square</option><option value="stripe" @selected($general['card_provider']==='stripe')>Stripe</option></select></div>

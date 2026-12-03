@@ -30,7 +30,7 @@ class PublicPaymentController extends Controller
             'public_payment_maximum'=>$max === null ? '' : (string)$max,
             'public_payment_confirmation'=>$data['confirmation'],
         ]);
-        return back()->with('success','Public payment settings saved.');
+        return redirect()->route('admin.payment-methods.index', ['tab'=>'public'])->with('success','Public payment settings saved.');
     }
     public function index()
     {

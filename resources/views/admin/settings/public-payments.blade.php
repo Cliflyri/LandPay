@@ -1,4 +1,4 @@
-<div class="tab-pane fade" id="pay-public"><div class="admin-next-card mt-4">
+<div class="tab-pane fade {{ $publicTab ? 'show active' : '' }}" id="pay-public"><div class="admin-next-card mt-4">
 @if($publicPayments['waive_fees'])<div class="alert alert-warning" role="status">Processing fees are currently waived for public payments.</div>@endif
 <h2>Public payments</h2><p>Standalone MohaveDeals payments. These do not change client plans or invoice balances.</p>
 <p><a href="{{route('admin.public-payments.index')}}">View public payments</a></p>
