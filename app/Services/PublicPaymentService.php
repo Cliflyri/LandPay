@@ -43,12 +43,12 @@ class PublicPaymentService
             $actualType = $cardPayment['card_details']['card']['card_type'] ?? 'UNKNOWN';
             if (! $this->matches($payment, $cardPayment)
                 || SquareProcessingFee::fromConfiguration($payment->base_amount, $actualType, $payment->fee_rules) !== $payment->processing_fee_amount) {
-                $cancel = $this->api($payment)->post($this->url($payment).'/'.rawurlencode($cardPayment['id']).'/cancel');
+                $cancel = $this->api($payment)->withBody('{}', 'application/json')->post($this->url($payment).'/'.rawurlencode($cardPayment['id']).'/cancel');
                 return $cancel->successful() && $cancel->json('payment.status') === 'CANCELED'
                     ? $this->failed($payment, 'Your card needs a new fee review. No payment was collected; a temporary authorization may appear. Please start again.')
                     : $this->review($payment);
             }
-            $response = $this->api($payment)->post($this->url($payment).'/'.rawurlencode($cardPayment['id']).'/complete');
+            $response = $this->api($payment)->withBody('{}', 'application/json')->post($this->url($payment).'/'.rawurlencode($cardPayment['id']).'/complete');
             if (! $response->successful()) return $this->review($payment);
             return $this->reconcile($payment, $response->json('payment', []));
         } catch (\Throwable $exception) {

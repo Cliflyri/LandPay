@@ -43,6 +43,9 @@ class PublicPaymentTest extends TestCase
     {
         $authorized = [];
         Http::fake(function ($request) use (&$authorized,$actualType) {
+            if ((str_ends_with($request->url(),'/complete') || str_ends_with($request->url(),'/cancel')) && $request->body() !== '{}') {
+                return Http::response(['errors'=>[['code'=>'BAD_REQUEST','detail'=>'Expected a JSON object.']]],400);
+            }
             if (str_ends_with($request->url(),'/complete')) return Http::response(['payment'=>array_replace($authorized,['status'=>'COMPLETED'])]);
             if (str_ends_with($request->url(),'/cancel')) return Http::response(['payment'=>array_replace($authorized,['status'=>'CANCELED'])]);
             $authorized = [
