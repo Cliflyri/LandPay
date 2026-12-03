@@ -640,7 +640,9 @@
 
         if (!button) return;
 
+        if (button.disabled) return;
         button.disabled = true;
+        try {
 
         const response = await fetch(
             button.dataset.cancelPaymentNotification,
@@ -665,8 +667,13 @@
             }
 
         } else {
-            button.disabled = false;
             alert('Unable to cancel this notification.');
+        }
+
+        } catch {
+            alert("We couldn't confirm whether the notification was cancelled. Refresh the page to check.");
+        } finally {
+            button.disabled = false;
         }
 
     });
@@ -947,6 +954,7 @@
     document.querySelectorAll('[data-send-payment]').forEach(b =>
         b.addEventListener('click', async () => {
 
+            if (b.disabled) return;
             if (cents(amount.value) < 1) {
                 alert('Enter a payment amount of at least $0.01.');
                 amount.focus();
@@ -994,9 +1002,15 @@
 
                 b.disabled = true;
 
-                const result = await squareCard.tokenize();
-
-                b.disabled = false;
+                let result;
+                try {
+                    result = await squareCard.tokenize();
+                } catch {
+                    alert("We couldn't connect to prepare your card payment. Nothing was submitted yet - please try again.");
+                    return;
+                } finally {
+                    b.disabled = false;
+                }
 
                 if (result.status !== 'OK') {
                     alert(
@@ -1054,6 +1068,7 @@
             }
 
             b.disabled = true;
+            try {
 
             const response = await fetch(
                 form.action,
@@ -1078,14 +1093,11 @@
 
             if (!contentType.includes('application/json')) {
 
-                b.disabled = false;
 
                 alert(
                     response.status === 403
                         ? 'This portal is open in administrator read-only mode. Payment notifications can only be submitted when the client is signed in with their own account.'
-                        : 'Unable to notify the administrator (HTTP ' +
-                          response.status +
-                          '). Please refresh the page and try again.'
+                        : "We couldn't confirm whether your notification went through. Refresh the page to check before sending it again."
                 );
 
                 return;
@@ -1094,7 +1106,6 @@
 
             const data = await response.json();
 
-            b.disabled = false;
 
             if (!response.ok) {
                 alert(data.message || 'Unable to notify the administrator.');
@@ -1107,15 +1118,22 @@
 
             panel.querySelector('[name="client_note"]').value = '';
 
+            } catch {
+                alert("We couldn't confirm whether your notification went through. Refresh the page to check before sending it again.");
+            } finally {
+                b.disabled = false;
+            }
+
         })
     );
 
     document.querySelectorAll('[data-cancel-notice]').forEach(b =>
         b.addEventListener('click', async () => {
 
-            if (!active) return;
+            if (!active || b.disabled) return;
 
             b.disabled = true;
+            try {
 
             const response = await fetch(
                 active.cancel_url,
@@ -1128,9 +1146,11 @@
                 }
             );
 
-            b.disabled = false;
 
-            if (!response.ok) return;
+            if (!response.ok) {
+                alert('Unable to cancel this notification. Refresh the page to check.');
+                return;
+            }
 
             delete states[active.plan];
 
@@ -1142,6 +1162,12 @@
 
             showActive();
             sync();
+
+            } catch {
+                alert("We couldn't confirm whether the notification was cancelled. Refresh the page to check.");
+            } finally {
+                b.disabled = false;
+            }
 
         })
     );

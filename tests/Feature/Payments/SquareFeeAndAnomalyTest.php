@@ -190,7 +190,7 @@ class SquareFeeAndAnomalyTest extends TestCase
         $intent = ClientPaymentIntent::query()->sole();
         $this->assertSame('review_required', $intent->status);
         $this->assertDatabaseHas('admin_notices', ['client_payment_intent_id' => $intent->id, 'type' => 'provider_payment_exception']);
-        $this->get(route($prefix.'show', $intent))->assertOk()->assertSee('Do not submit another payment');
+        $this->get(route($prefix.'show', $intent))->assertOk()->assertSee('please check your card charges before trying again.');
         $this->post(route($prefix.'store'), $data)->assertRedirect(route($prefix.'show', $intent));
         $freshKey = $this->get(route($prefix.'create'))->viewData('checkoutKey');
         $this->post(route($prefix.'store'), array_replace($data, ['checkout_key' => $freshKey]))->assertRedirect(route($prefix.'show', $intent));
@@ -262,6 +262,26 @@ class SquareFeeAndAnomalyTest extends TestCase
         $intent->update(['client_id' => $otherClient->id]);
         $this->post(route('portal.make-payment.store'), $data)->assertNotFound();
         Http::assertSentCount(1);
+    }
+
+
+    public function test_client_payment_status_messages_match_the_result(): void
+    {
+        [, $client, $plan, $account] = $this->records(withAccount: true);
+        $intent = ClientPaymentIntent::create(['payment_plan_id' => $plan->id, 'client_id' => $client->id, 'portal_account_id' => $account->id, 'method' => 'card', 'amount' => 10000, 'payment_type' => 'regular', 'status' => 'announced']);
+        $this->actingAs($account, 'client');
+        foreach ([
+            ['card', 'received', 'Payment received', "you're all set"],
+            ['card', 'review_required', 'Checking your payment', 'please check your card charges before trying again.'],
+            ['card', 'checkout_pending', 'Awaiting payment confirmation', 'Please check your card charges before trying again.'],
+            ['card', 'announced', 'Awaiting payment confirmation', 'Please check your card charges before trying again.'],
+            ['card', 'failed', 'Payment unsuccessful', "Your card payment didn't go through."],
+            ['zelle', 'cancelled', 'Payment notification cancelled', "This doesn't cancel any money you already sent."],
+            ['zelle', 'announced', 'Administrator notified', "We've been notified of your planned payment."],
+        ] as [$method, $status, $heading, $message]) {
+            $intent->update(['method' => $method, 'status' => $status]);
+            $this->get(route('portal.make-payment.show', $intent))->assertOk()->assertSee($heading)->assertSee($message, false);
+        }
     }
 
     private function squareWebhook(array $payload)
