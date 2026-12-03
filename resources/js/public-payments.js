@@ -37,7 +37,7 @@
         $('#result-message').textContent = data.message;
         $('#reference').textContent = 'Reference: ' + data.reference;
         summary($('#result-summary'),data);
-        $('#new-payment').hidden = !['received','failed'].includes(data.status);
+        $('#new-payment').hidden = false;
         $('#check-status').hidden = ['received','failed'].includes(data.status);
         tell('');
     }
@@ -144,6 +144,7 @@
             if (charging && !error.rejected) {
                 submitted = true; if (form) form.hidden = true;
                 $('#payment-result').hidden = false;
+                $('#new-payment').hidden = false;
                 $('#result-message').textContent = "We couldn't confirm your payment. Your card may have been charged - please check your card charges before trying again.";
             } else {
                 tell(error.rejected ? error.message : "We couldn't connect to prepare your card payment. Nothing was submitted yet - please try again.");
@@ -164,6 +165,7 @@
                 else result(data);
             } catch {
                 submitted = true; $('#payment-result').hidden = false;
+                $('#new-payment').hidden = false;
                 $('#result-message').textContent = 'Please check your card charges before trying again. Contact MohaveDeals if you need help.';
             }
         }

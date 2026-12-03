@@ -41,8 +41,16 @@ class PublicPaymentController extends Controller
     }
     public function check(PublicPayment $publicPayment, PublicPaymentService $service)
     {
-        $service->check($publicPayment);
-        return back()->with('success','Square payment status checked.');
+        if (! $publicPayment->provider_payment_id) return back()->with('warning','No Square payment ID is saved, so an automatic status check is unavailable. Check this reference in Square.');
+        try {
+            $payment = $service->check($publicPayment);
+        } catch (\Throwable $exception) {
+            report($exception);
+            return back()->with('warning','Could not retrieve the payment from Square. Nothing was charged or canceled. Please try checking again.');
+        }
+        return back()->with($payment->status === 'received' ? 'success' : 'warning',
+            $payment->status === 'received' ? 'Square confirms this payment is completed. LandPay has recorded it as received.'
+                : ($payment->status_message ?: 'Square has not confirmed a completed payment. Nothing was charged or canceled by this check.'));
     }
     public function retry(PublicPayment $publicPayment, PublicPaymentEmail $email, PublicPaymentEmailService $service)
     {

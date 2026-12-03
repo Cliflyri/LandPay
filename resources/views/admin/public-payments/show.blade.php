@@ -2,6 +2,7 @@
 @section('title','Public payment | LandPay')
 @section('content')
 <section class="admin-section"><div class="container-fluid dashboard-container"><div class="admin-heading"><h1>Public payment</h1><a href="{{route('admin.public-payments.index')}}">All public payments</a></div>
+@if(session('warning'))<div class="alert alert-warning">{{session('warning')}}</div>@endif
 @if(session('success'))<div class="alert alert-success">{{session('success')}}</div>@endif
 <div class="admin-next-card"><h2>{{$payment->payer_name}}</h2><p>{{$payment->payer_email}}</p><p><strong>Purpose:</strong> {{$payment->purpose}}</p>
 <p><strong>Status:</strong> {{str($payment->status)->replace('_',' ')->title()}}</p>@if($payment->status_message)<p>{{$payment->status_message}}</p>@endif

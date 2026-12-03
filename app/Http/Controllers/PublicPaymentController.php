@@ -4,7 +4,7 @@ use App\Models\PublicPayment;
 use App\Services\{PublicPaymentService, PublicPaymentSettings, SquareProcessingFee};
 use App\Support\Money;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\{Crypt, RateLimiter};
+use Illuminate\Support\Facades\{Crypt};
 use Illuminate\Support\Str;
 use Illuminate\Validation\{Rule, ValidationException};
 
@@ -83,9 +83,6 @@ class PublicPaymentController extends Controller
             || (filled($settings['maximum']) && $quote['base_amount'] > (int)$settings['maximum'])) {
             throw ValidationException::withMessages(['payment'=>'Payment settings changed. Please review your payment again.']);
         }
-        $emailKey = 'public-pay-email:'.hash('sha256',$quote['payer_email']);
-        abort_if(RateLimiter::tooManyAttempts($emailKey,5),429,'Please wait before trying again.');
-        RateLimiter::hit($emailKey,3600);
         return $this->result($this->payments->submit($quote,$data['source_id']));
     }
     public function status(Request $request)

@@ -3,17 +3,13 @@ namespace App\Services;
 use App\Models\{AdminNotice, AppSetting, PublicPayment, PublicPaymentEmail};
 use App\Support\Money;
 use Illuminate\Support\Facades\{Cache, DB, Http};
-use Illuminate\Validation\ValidationException;
 
 class PublicPaymentService
 {
     public function submit(array $quote, string $source): PublicPayment
     {
-        $payment = Cache::lock('public-pay:'.hash('sha256', $quote['payer_email']), 30)->block(3, function () use ($quote) {
+        $payment = Cache::lock('public-pay:'.$quote['uuid'], 30)->block(3, function () use ($quote) {
             if ($existing = PublicPayment::where('uuid', $quote['uuid'])->first()) return $existing;
-            if (PublicPayment::where('payer_email', $quote['payer_email'])->whereIn('status', ['processing','review_required'])->exists()) {
-                throw ValidationException::withMessages(['payment'=>'A payment with this email is still being checked. Please check your card charges before trying again.']);
-            }
             return PublicPayment::firstOrCreate(['uuid'=>$quote['uuid']], [
                 'payer_name'=>$quote['payer_name'], 'payer_email'=>$quote['payer_email'], 'purpose'=>$quote['purpose'],
                 'base_amount'=>$quote['base_amount'], 'processing_fee_amount'=>$quote['processing_fee_amount'],
@@ -66,6 +62,10 @@ class PublicPaymentService
             $locked->update(['provider_payment_id'=>$provider['id']]);
             if (in_array($provider['status'] ?? '', ['CANCELED','FAILED'], true)) {
                 return $this->failed($locked, 'This card payment did not go through. You can start a new payment.');
+            }
+            if (($provider['status'] ?? '') === 'APPROVED') {
+                $locked->update(['status_message'=>'Square authorized this payment, but it has not been captured. A pending hold may appear on your card. Please check your card charges before trying again.']);
+                return $locked;
             }
             if (($provider['status'] ?? '') !== 'COMPLETED') return $locked;
             $locked->update(['status'=>'received', 'received_at'=>now(), 'status_message'=>null]);
@@ -122,6 +122,7 @@ class PublicPaymentService
     {
         if (! $payment->provider_payment_id) return $this->review($payment);
         $response = $this->api($payment)->get($this->url($payment).'/'.rawurlencode($payment->provider_payment_id));
-        return $response->successful() ? $this->reconcile($payment,$response->json('payment',[])) : $this->review($payment);
+        if (! $response->successful()) throw new \RuntimeException('Square status check failed (HTTP '.$response->status().').');
+        return $this->reconcile($payment,$response->json('payment',[]));
     }
 }

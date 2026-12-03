@@ -182,4 +182,56 @@ class PublicPaymentTest extends TestCase
         $this->assertSame('1000',AppSetting::valueFor('public_payment_minimum'));
         $this->assertSame('card',AppSetting::valueFor('public_payment_methods'));
     }
+    public function test_unresolved_payment_does_not_block_a_new_attempt_with_the_same_email(): void
+    {
+        $this->configure();
+        Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('timeout'));
+        $old = $this->checkout();
+        $this->postPublic('charge',$old)->assertOk()->assertJson(['status'=>'review_required']);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        $this->fakeSquare();
+        $new = $this->checkout();
+        $this->postPublic('charge',$new)->assertOk()->assertJson(['status'=>'received']);
+        $this->postPublic('charge',$new)->assertOk()->assertJson(['status'=>'received']);
+        $this->postPublic('charge',$old)->assertOk()->assertJson(['status'=>'review_required']);
+        Http::assertSentCount(2);
+        $this->assertDatabaseCount('public_payments',2);
+        $this->assertSame(2,PublicPayment::where('payer_email','jane@example.com')->count());
+    }
+
+    public function test_admin_status_check_reports_authorization_failure_and_completion_without_charging(): void
+    {
+        $this->configure();
+        Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('timeout'));
+        $this->postPublic('charge',$this->checkout())->assertOk();
+        $payment = PublicPayment::sole();
+        $payment->update(['provider_payment_id'=>'square-public-1']);
+        $provider = ['id'=>'square-public-1','reference_id'=>$payment->uuid,'location_id'=>'LOCATION',
+            'amount_money'=>['amount'=>$payment->amount,'currency'=>'USD'],'status'=>'APPROVED'];
+        $admin = User::factory()->create();
+        $this->actingAs($admin);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response(['payment'=>$provider]));
+        $this->post(route('admin.public-payments.check',$payment))
+            ->assertSessionHas('warning',fn ($text) => str_contains($text,'has not been captured'));
+        $this->assertSame('review_required',$payment->fresh()->status);
+        Http::assertSent(fn ($request) => $request->method() === 'GET');
+        Http::assertSentCount(1);
+
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response([],503));
+        $this->post(route('admin.public-payments.check',$payment))
+            ->assertSessionHas('warning',fn ($text) => str_contains($text,'Could not retrieve'));
+        $this->assertSame('review_required',$payment->fresh()->status);
+
+        $provider['status'] = 'COMPLETED';
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response(['payment'=>$provider]));
+        $this->post(route('admin.public-payments.check',$payment))
+            ->assertSessionHas('success',fn ($text) => str_contains($text,'completed'));
+        $this->assertSame('received',$payment->fresh()->status);
+        Http::assertSentCount(1);
+        Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+    }
+
 }
