@@ -896,7 +896,7 @@
             p.querySelector('[data-payment-drawer]').hidden = !card;
 
             p.querySelectorAll('[name="client_note"]')
-                .forEach(i => i.disabled = !card);
+                .forEach(i => i.disabled = p.hidden || !card);
 
         });
 
