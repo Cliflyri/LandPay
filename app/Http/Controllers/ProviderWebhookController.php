@@ -26,6 +26,15 @@ class ProviderWebhookController extends Controller
         abort_unless($provider === 'square' ? $this->validSquare($request, $body, $secret) : $this->validStripe($request, $body, $secret), 401);
 
         $payload = $request->json()->all();
+        if ($provider === 'square' && in_array($payload['type'] ?? '', ['payment.created','payment.updated'], true)) {
+            $event = $payload['data']['object']['payment'] ?? [];
+            $public = filled($event['reference_id'] ?? null)
+                ? \App\Models\PublicPayment::where('uuid',$event['reference_id'])->first() : null;
+            if ($public) {
+                app(\App\Services\PublicPaymentService::class)->reconcile($public,$event);
+                return response('ok',200);
+            }
+        }
         if ($provider === 'square' && $this->squareAnomaly($payload)) {
             return response('ok', 200);
         }

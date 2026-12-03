@@ -15,3 +15,5 @@ Schedule::command('contracts:purge-expired')->dailyAt('05:30')->timezone(config(
 Schedule::command('announcements:process')->everyMinute()->withoutOverlapping();
 Schedule::command('admin-reminders:process')->everyMinute()->timezone(config('app.timezone'))->withoutOverlapping();
 Schedule::command('reports:snapshot')->everyMinute()->timezone(config('app.timezone'))->withoutOverlapping();
+
+Schedule::command('public-payments:process')->everyMinute()->withoutOverlapping();

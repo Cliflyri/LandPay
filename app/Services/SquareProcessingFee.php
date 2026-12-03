@@ -23,20 +23,17 @@ class SquareProcessingFee
 
     public function calculate(int $baseAmount, string $cardType): int
     {
-        if (AppSetting::valueFor('square_checkout_experience', 'hosted') !== 'landpay'
-            || AppSetting::valueFor('square_processing_fee_enabled', '0') !== '1'
-            || strtoupper($cardType) !== 'CREDIT') {
-            return 0;
-        }
+        return self::fromConfiguration($baseAmount, $cardType, $this->clientConfiguration());
+    }
 
-        $basisPoints = (int) round((float) AppSetting::valueFor('square_processing_fee_percent', '0') * 100);
-        $fixed = max(0, (int) AppSetting::valueFor('square_processing_fee_amount', '0'));
-        $adjust = AppSetting::valueFor('square_processing_fee_adjust', '0') === '1';
-        $fee = $adjust && $basisPoints < 10000
+    public static function fromConfiguration(int $baseAmount, string $cardType, array $config): int
+    {
+        if ($config['experience'] !== 'landpay' || ! $config['enabled'] || strtoupper($cardType) !== 'CREDIT') return 0;
+        $basisPoints = $config['basis_points'];
+        $fixed = $config['fixed_amount'];
+        $fee = $config['adjust'] && $basisPoints < 10000
             ? (int) ceil((($baseAmount + $fixed) * 10000) / (10000 - $basisPoints)) - $baseAmount
             : (int) round(($baseAmount * $basisPoints) / 10000) + $fixed;
-        $cap = AppSetting::valueFor('square_processing_fee_cap', '');
-
-        return max(0, filled($cap) ? min($fee, (int) $cap) : $fee);
+        return max(0, $config['cap'] !== null ? min($fee, $config['cap']) : $fee);
     }
 }

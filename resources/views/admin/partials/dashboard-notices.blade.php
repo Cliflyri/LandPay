@@ -44,7 +44,8 @@
                 <div class="mt-1"><strong>Client notes:</strong><div style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ $notice->paymentIntent->client_note }}</div></div>
             @endif
         </div><div class="d-flex align-items-start gap-2 flex-shrink-0">
-            @if($notice->type === 'landinvest_repayment_import')
+            @if($notice->public_payment_id)<a class="btn btn-sm btn-outline-brand" href="{{route('admin.public-payments.show',$notice->publicPayment)}}">View public payment</a>
+            @elseif($notice->type === 'landinvest_repayment_import')
                 <a class="btn btn-sm btn-outline-brand" href="{{ route('admin.landinvest.import') }}">View LandInvest import</a>
             @elseif($notice->type === 'closing_submission' && $notice->paymentPlan)
                 <a class="btn btn-sm btn-outline-brand" href="{{route('admin.plans.show',$notice->paymentPlan)}}#closing">Review closing</a>

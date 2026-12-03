@@ -1,0 +1,12 @@
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+<IfModule mime_module>
+    AddHandler application/x-httpd-ea-php84 .php .phtml
+</IfModule>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /pay/
+    RewriteRule ^(?:form\.js|quote|charge|status)/?$ index.php [L]
+    RewriteRule ^(?:index\.php)?$ - [L]
+    RewriteRule . - [R=404,L]
+</IfModule>

@@ -123,6 +123,12 @@ Route::prefix('portal')->name('portal.')->middleware(['auth:client', 'portal.ena
 });
 
 Route::prefix('admin')->name('admin.')->middleware('auth:web')->group(function (): void {
+    Route::put('settings/public-payments', [\App\Http\Controllers\Admin\PublicPaymentController::class,'settings'])->name('public-payments.settings');
+    Route::get('public-payments', [\App\Http\Controllers\Admin\PublicPaymentController::class,'index'])->name('public-payments.index');
+    Route::get('public-payments/{publicPayment}', [\App\Http\Controllers\Admin\PublicPaymentController::class,'show'])->name('public-payments.show');
+    Route::post('public-payments/{publicPayment}/check', [\App\Http\Controllers\Admin\PublicPaymentController::class,'check'])->name('public-payments.check');
+    Route::post('public-payments/{publicPayment}/emails/{email}/retry', [\App\Http\Controllers\Admin\PublicPaymentController::class,'retry'])->name('public-payments.retry');
+
     Route::get('plans/{plan}/closing/documents/{document}', [\App\Http\Controllers\ClosingController::class, 'download'])->name('closing.documents.download');
     Route::post('plans/{plan}/closing/messages', [\App\Http\Controllers\ClosingController::class, 'message'])->middleware('throttle:10,1')->name('closing.messages');
     Route::post('plans/{plan}/closing', [\App\Http\Controllers\ClosingController::class, 'admin'])->name('closing.update');

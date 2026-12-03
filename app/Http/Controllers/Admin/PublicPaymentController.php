@@ -1,0 +1,55 @@
+<?php
+namespace App\Http\Controllers\Admin;
+use App\Http\Controllers\Controller;
+use App\Models\{AppSetting, PublicPayment, PublicPaymentEmail};
+use App\Services\{PaymentMethodConfigurationService, PublicPaymentEmailService, PublicPaymentService, PublicPaymentSettings};
+use App\Support\Money;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+class PublicPaymentController extends Controller
+{
+    public function settings(Request $request)
+    {
+        $data = $request->validate([
+            'methods'=>['array'], 'methods.*'=>[Rule::in(PaymentMethodConfigurationService::METHODS)],
+            'minimum'=>['nullable','regex:/^\d{1,10}(\.\d{1,2})?$/'], 'maximum'=>['nullable','regex:/^\d{1,10}(\.\d{1,2})?$/'],
+            'confirmation'=>['required','string','max:1000'],
+        ]);
+        $min = filled($data['minimum'] ?? null) ? Money::toCents($data['minimum']) : null;
+        $max = filled($data['maximum'] ?? null) ? Money::toCents($data['maximum']) : null;
+        if ($max !== null && ($max < 1 || ($min !== null && $max < $min))) throw \Illuminate\Validation\ValidationException::withMessages(['maximum'=>'Maximum must be positive and at least the minimum.']);
+        if ($request->boolean('admin_email') && ! filter_var(app(PublicPaymentSettings::class)->adminEmail(),FILTER_VALIDATE_EMAIL)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['admin_email'=>'Set a valid admin notification email address in notification settings first.']);
+        }
+        AppSetting::putMany([
+            'public_payments_enabled'=>$request->boolean('enabled')?'1':'0',
+            'public_payment_methods'=>implode(',',array_unique($data['methods'] ?? [])),
+            'public_payment_admin_email'=>$request->boolean('admin_email')?'1':'0',
+            'public_payment_minimum'=>$min === null ? '' : (string)$min,
+            'public_payment_maximum'=>$max === null ? '' : (string)$max,
+            'public_payment_confirmation'=>$data['confirmation'],
+        ]);
+        return back()->with('success','Public payment settings saved.');
+    }
+    public function index()
+    {
+        return view('admin.public-payments.index',['payments'=>PublicPayment::latest()->paginate(30)]);
+    }
+    public function show(PublicPayment $publicPayment)
+    {
+        return view('admin.public-payments.show',['payment'=>$publicPayment->load('emails')]);
+    }
+    public function check(PublicPayment $publicPayment, PublicPaymentService $service)
+    {
+        $service->check($publicPayment);
+        return back()->with('success','Square payment status checked.');
+    }
+    public function retry(PublicPayment $publicPayment, PublicPaymentEmail $email, PublicPaymentEmailService $service)
+    {
+        abort_unless($email->public_payment_id === $publicPayment->id && $publicPayment->status === 'received',404);
+        abort_unless(in_array($email->status,['pending','failed'],true),409);
+        $email->update(['attempts'=>0]);
+        $service->deliver($email);
+        return back()->with('success','Email retry finished. See the delivery status below.');
+    }
+}

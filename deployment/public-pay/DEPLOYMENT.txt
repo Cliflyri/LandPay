@@ -1,0 +1,54 @@
+PUBLIC PAYMENTS - DEPLOYMENT HANDOFF
+
+Status: implementation prepared; no production migration or installation performed.
+Keep public payments disabled until the hosted sandbox checks pass.
+
+Hosting prerequisite:
+Main site must remain on PHP 7.4. The /pay directory requires PHP 8.4.
+The supplied .htaccess handler only applies when PHP-FPM is disabled for
+mohavedeals.com. If PHP-FPM is enabled, ask the host for a path-specific
+PHP 8.4 handler or restricted reverse proxy. Do not install assuming the
+AddHandler overrides PHP-FPM.
+
+After code is reviewed and deployed to /home/mohavedeals/repositories/LandPay:
+1. Back up the production database.
+2. Run with the explicit PHP 8.4 binary:
+   /opt/cpanel/ea-php84/root/usr/bin/php artisan migrate --force
+3. Rebuild existing deployment caches using PHP 8.4, including route cache.
+4. Confirm the existing Laravel scheduler runs every minute with PHP 8.4.
+   It runs public-payments:process for confirmation emails and reconciliation.
+5. Once the host confirms /pay can run PHP 8.4, install ONLY index.php and
+   .htaccess from this directory into /home/mohavedeals/public_html/pay/.
+   First inspect any existing pay directory and main .htaccess routing.
+   Never symlink the whole LandPay public directory or expose admin routes.
+6. Use embed.html as the GUI page embed. If the GUI strips JavaScript, use
+   the iframe with a fixed suitable height or link directly to /pay/.
+7. In LandPay payment-method settings, select public methods, limits,
+   confirmation wording, and admin email preference. Disabled by default.
+
+Verify before enabling live:
+- /pay uses PHP 8.4 while the main site stays PHP 7.4.
+- Main rewrite rules allow the real /pay directory and its endpoints.
+- All form/API/assets remain under mohavedeals.com or Square; no redirects
+  or public links expose the client subdomain.
+- Sender/reply-to addresses are suitable for public MohaveDeals receipts.
+- Square sandbox: credit fee and total, debit/no fee, decline, double-click,
+  reload during submission, lost response, and webhook confirmation.
+- Inspect browser console/CSP and Square verification in the embedded form,
+  including mobile layout. Automated HTTP tests do not replace this check.
+- Successful payment creates one generic admin notice and separate public
+  record, no plan/invoice allocations; payer email and optional admin email.
+- Scheduler delivers/retries email without charging again.
+- Other methods show instructions only and have no notification submission.
+- Page disabled and method/amount limits work as configured.
+
+Recovery:
+Review-required payments must be checked in Square before another payment.
+An authorization whose response was lost may need manual review in Square;
+the application does not blindly capture or retry uncertain charges.
+Failed mail can be retried from the admin payment detail without charging.
+A mail stuck in 'sending' needs delivery verification before manual reset.
+Refunds/disputes are managed in Square; public payments are not plan ledger
+entries and this feature does not add a refund/dispute workflow.
+Disable public payments to stop new charges while existing status/webhook
+reconciliation and confirmation-email processing continue.

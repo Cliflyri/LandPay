@@ -29,7 +29,7 @@
 @php
     $category = match($notice->type) {
         'invoice_first_viewed','billing_automation_failure' => 'Invoice',
-        'online_payment_received','provider_payment_exception','square_payment_anomaly','client_payment_announced' => 'Payment',
+        'public_payment_received','public_payment_review','online_payment_received','provider_payment_exception','square_payment_anomaly','client_payment_announced' => 'Payment',
         'secure_message_reply' => 'Secure message',
         'shared_document_uploaded' => 'Document',
         'improvement_updated' => 'Improvement',
@@ -39,6 +39,7 @@
         default => 'System',
     };
     $url = match(true) {
+        (bool) $notice->public_payment_id => route('admin.public-payments.show',$notice->publicPayment),
         $notice->type === 'landinvest_repayment_import' => route('admin.landinvest.import'),
         $notice->type === 'closing_submission' && (bool) $notice->paymentPlan => route('admin.plans.show',$notice->paymentPlan).'#closing',
         (bool) $notice->improvementUpdate => route('admin.improvements.show',$notice->improvementUpdate->improvement).'#update-'.$notice->improvement_update_id,

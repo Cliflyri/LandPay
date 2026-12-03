@@ -10,7 +10,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 class PaymentMethodSettingsController extends Controller {
  public function __construct(private readonly PaymentMethodConfigurationService $configuration){}
- public function index(): View{return view('admin.settings.payment-methods',['general'=>$this->configuration->general(),'methods'=>$this->configuration->all(),'square'=>array_merge($this->provider('square'),$this->squareSettings()),'stripe'=>$this->provider('stripe')]);}
+ public function index(): View{return view('admin.settings.payment-methods',['publicPayments'=>app(\App\Services\PublicPaymentSettings::class)->values(),'general'=>$this->configuration->general(),'methods'=>$this->configuration->all(),'square'=>array_merge($this->provider('square'),$this->squareSettings()),'stripe'=>$this->provider('stripe')]);}
  public function updateGeneral(Request $request): RedirectResponse {
   $data=$request->validate(['card_provider'=>['required',Rule::in(['disabled','square','stripe'])],'intent_expiry_days'=>['required','integer','between:1,90']]);
   AppSetting::putMany(['client_payments_enabled'=>$request->boolean('enabled')?'1':'0','client_payments_custom_amount'=>$request->boolean('allow_custom_amount')?'1':'0','card_provider'=>$data['card_provider'],'payment_intent_expiry_days'=>(string)$data['intent_expiry_days']]);
