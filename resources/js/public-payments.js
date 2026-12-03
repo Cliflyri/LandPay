@@ -4,7 +4,12 @@
     const storageKey = 'mohavedeals-public-payment';
     let token = config.token, card, cardLoading, quote, busy = false, submitted = false;
     const money = cents => (cents / 100).toFixed(2);
-    const tell = text => { message.textContent = text; message.hidden = !text; };
+    const tell = text => {
+        const actions = submitted ? $('#payment-result .actions') : pay?.closest('.actions');
+        if (actions) actions.after(message);
+        message.textContent = text; message.hidden = !text;
+        if (text) message.scrollIntoView({block:'nearest'});
+    };
     const remember = value => { try { value ? sessionStorage.setItem(storageKey, value) : sessionStorage.removeItem(storageKey); } catch {} };
     const api = async (path, data) => {
         const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 45000);
@@ -40,6 +45,7 @@
         $('#new-payment').hidden = false;
         $('#check-status').hidden = ['received','failed'].includes(data.status);
         tell('');
+        $('#result-message').scrollIntoView({block:'nearest'});
     }
     async function check() {
         const button = $('#check-status');
@@ -102,7 +108,7 @@
             feedback.textContent = '';
             try {
                 await navigator.clipboard.writeText(button.dataset.copy);
-                button.textContent = '? Copied';
+                button.textContent = '\u2713 Copied';
                 feedback.textContent = 'Copied to clipboard.';
                 resetTimer = setTimeout(() => { button.textContent = 'Copy'; feedback.textContent = ''; },2000);
             } catch {
@@ -146,6 +152,7 @@
                 $('#payment-result').hidden = false;
                 $('#new-payment').hidden = false;
                 $('#result-message').textContent = "We couldn't confirm your payment. Your card may have been charged - please check your card charges before trying again.";
+                $('#result-message').scrollIntoView({block:'nearest'});
             } else {
                 tell(error.rejected ? error.message : "We couldn't connect to prepare your card payment. Nothing was submitted yet - please try again.");
                 reset();
@@ -167,6 +174,7 @@
                 submitted = true; $('#payment-result').hidden = false;
                 $('#new-payment').hidden = false;
                 $('#result-message').textContent = 'Please check your card charges before trying again. Contact MohaveDeals if you need help.';
+                $('#result-message').scrollIntoView({block:'nearest'});
             }
         }
         if (!submitted) form?.querySelector('[data-method]')?.click();

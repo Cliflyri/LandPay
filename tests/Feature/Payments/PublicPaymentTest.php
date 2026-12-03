@@ -203,7 +203,8 @@ class PublicPaymentTest extends TestCase
     {
         $this->configure();
         Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('timeout'));
-        $this->postPublic('charge',$this->checkout())->assertOk();
+        $checkout = $this->checkout();
+        $this->postPublic('charge',$checkout)->assertOk();
         $payment = PublicPayment::sole();
         $payment->update(['provider_payment_id'=>'square-public-1']);
         $provider = ['id'=>'square-public-1','reference_id'=>$payment->uuid,'location_id'=>'LOCATION',
@@ -215,6 +216,9 @@ class PublicPaymentTest extends TestCase
         $this->post(route('admin.public-payments.check',$payment))
             ->assertSessionHas('warning',fn ($text) => str_contains($text,'has not been captured'));
         $this->assertSame('review_required',$payment->fresh()->status);
+        $this->postPublic('status',['token'=>$checkout['token']])->assertOk()->assertJson([
+            'message'=>'Square authorized this payment, but it has not been captured. A pending hold may appear on your card, but will eventually expire. Please check your card before trying again.',
+        ]);
         Http::assertSent(fn ($request) => $request->method() === 'GET');
         Http::assertSentCount(1);
 

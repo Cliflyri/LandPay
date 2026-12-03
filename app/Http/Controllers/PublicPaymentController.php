@@ -94,11 +94,15 @@ class PublicPaymentController extends Controller
     }
     private function result(PublicPayment $payment)
     {
+        $message = $payment->status_message;
+        if (str_starts_with($message ?? '', 'Square authorized this payment, but it has not been captured.')) {
+            $message = 'Square authorized this payment, but it has not been captured. A pending hold may appear on your card, but will eventually expire. Please check your card before trying again.';
+        }
         return response()->json([
             'status'=>$payment->status, 'reference'=>$payment->uuid, 'base'=>$payment->base_amount,
             'fee'=>$payment->processing_fee_amount, 'total'=>$payment->amount,
             'message'=>$payment->status === 'received' ? $this->settings->values()['confirmation']
-                : ($payment->status_message ?: "We're waiting for payment confirmation. Please check your card charges before trying again."),
+                : ($message ?: "We're waiting for payment confirmation. Please check your card charges before trying again."),
         ]);
     }
 }
