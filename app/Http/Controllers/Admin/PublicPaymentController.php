@@ -22,6 +22,7 @@ class PublicPaymentController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['admin_email'=>'Set a valid admin notification email address in notification settings first.']);
         }
         AppSetting::putMany([
+            'public_payment_waive_fees'=>$request->boolean('waive_fees')?'1':'0',
             'public_payments_enabled'=>$request->boolean('enabled')?'1':'0',
             'public_payment_methods'=>implode(',',array_unique($data['methods'] ?? [])),
             'public_payment_admin_email'=>$request->boolean('admin_email')?'1':'0',

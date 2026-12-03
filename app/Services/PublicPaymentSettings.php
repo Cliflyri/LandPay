@@ -6,6 +6,7 @@ class PublicPaymentSettings
     public function values(): array
     {
         return [
+            'waive_fees' => AppSetting::valueFor('public_payment_waive_fees', '0') === '1',
             'enabled' => AppSetting::valueFor('public_payments_enabled', '0') === '1',
             'methods' => array_filter(explode(',', AppSetting::valueFor('public_payment_methods', ''))),
             'admin_email' => AppSetting::valueFor('public_payment_admin_email', '1') === '1',
@@ -13,6 +14,13 @@ class PublicPaymentSettings
             'maximum' => AppSetting::valueFor('public_payment_maximum', ''),
             'confirmation' => AppSetting::valueFor('public_payment_confirmation', "Thank you! Your payment has been received. We'll email your confirmation shortly."),
         ];
+    }
+    public function squareConfiguration(): array
+    {
+        $config = app(SquareProcessingFee::class)->clientConfiguration();
+        $config['public_fee_waived'] = $this->values()['waive_fees'];
+        if ($config['public_fee_waived']) $config['enabled'] = false;
+        return $config;
     }
     public function adminEmail(): string
     {

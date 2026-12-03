@@ -10,7 +10,7 @@ use Illuminate\Validation\{Rule, ValidationException};
 
 class PublicPaymentController extends Controller
 {
-    public function __construct(private PublicPaymentSettings $settings, private SquareProcessingFee $fees, private PublicPaymentService $payments) {}
+    public function __construct(private PublicPaymentSettings $settings, private PublicPaymentService $payments) {}
     public function create()
     {
         $settings = $this->settings->values();
@@ -26,7 +26,7 @@ class PublicPaymentController extends Controller
         }
         unset($method);
         $token = Crypt::encryptString(json_encode(['uuid'=>(string) Str::uuid(), 'expires'=>time()+86400]));
-        $square = $this->fees->clientConfiguration();
+        $square = $this->settings->squareConfiguration();
         return response()->view('public-payments.form', compact('settings','methods','token','square'));
     }
     private function token(string $value): array
@@ -59,7 +59,7 @@ class PublicPaymentController extends Controller
             || (filled($settings['maximum']) && $base > (int)$settings['maximum'])) {
             throw ValidationException::withMessages(['amount'=>'Enter an amount within the payment limits shown.']);
         }
-        $config = $this->fees->clientConfiguration();
+        $config = $this->settings->squareConfiguration();
         $fee = SquareProcessingFee::fromConfiguration($base,$data['card_type'],$config);
         $quote = [
             'uuid'=>$token['uuid'], 'expires'=>time()+600, 'base_amount'=>$base, 'processing_fee_amount'=>$fee, 'amount'=>$base+$fee,
@@ -76,7 +76,7 @@ class PublicPaymentController extends Controller
         $this->available();
         $quote = $this->token($data['quote']);
         abort_unless($quote['uuid'] === $token['uuid'], 422);
-        $config = $this->fees->clientConfiguration();
+        $config = $this->settings->squareConfiguration();
         $settings = $this->settings->values();
         if ($quote['fee_rules'] !== $config
             || (filled($settings['minimum']) && $quote['base_amount'] < (int)$settings['minimum'])

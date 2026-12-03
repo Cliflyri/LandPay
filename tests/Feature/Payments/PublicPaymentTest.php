@@ -271,4 +271,42 @@ class PublicPaymentTest extends TestCase
         Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
     }
 
+    public function test_public_fee_waiver_charges_base_only_and_leaves_client_fees_unchanged(): void
+    {
+        $this->configure();
+        AppSetting::putMany(['public_payment_waive_fees'=>'1']);
+        $this->fakeSquare();
+        $this->postPublic('charge',$this->checkout())->assertOk()->assertJson(['status'=>'received','base'=>10000,'fee'=>0,'total'=>10000]);
+        Http::assertSent(fn ($r) => $r['amount_money']['amount'] === 10000);
+        $this->assertSame(0,PublicPayment::sole()->processing_fee_amount);
+        $this->assertSame(320,app(\App\Services\SquareProcessingFee::class)->calculate(10000,'CREDIT'));
+    }
+
+    public function test_changing_public_waiver_requires_a_new_review_in_both_directions(): void
+    {
+        $this->configure();
+        $data=$this->checkout();
+        AppSetting::putMany(['public_payment_waive_fees'=>'1']);
+        $this->postPublic('charge',$data)->assertUnprocessable();
+        $data=$this->checkout();
+        AppSetting::putMany(['public_payment_waive_fees'=>'0']);
+        $this->postPublic('charge',$data)->assertUnprocessable();
+        Http::assertNothingSent();
+    }
+
+    public function test_admin_can_save_and_remove_waiver_with_notices_only_when_enabled(): void
+    {
+        $this->configure();
+        $this->actingAs(User::factory()->create());
+        $data=['enabled'=>'1','admin_email'=>'0','methods'=>['card'],'confirmation'=>'Thank you!','waive_fees'=>'1'];
+        $this->put(route('admin.public-payments.settings'),$data)->assertSessionHasNoErrors();
+        $this->assertSame('1',AppSetting::valueFor('public_payment_waive_fees'));
+        $page=$this->get(route('admin.payment-methods.index'))->assertOk();
+        $this->assertSame(2,substr_count($page->getContent(),'Processing fees are currently waived for public payments.'));
+        unset($data['waive_fees']);
+        $this->put(route('admin.public-payments.settings'),$data)->assertSessionHasNoErrors();
+        $this->assertSame('0',AppSetting::valueFor('public_payment_waive_fees'));
+        $this->get(route('admin.payment-methods.index'))->assertOk()->assertDontSee('Processing fees are currently waived for public payments.');
+    }
+
 }
