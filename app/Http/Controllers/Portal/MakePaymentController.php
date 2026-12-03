@@ -16,7 +16,7 @@ use App\Services\SquareProcessingFee;
 use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -56,6 +56,12 @@ class MakePaymentController extends Controller
         [$account, $client] = $this->identity($request);
         $plan = $this->plan($request, (int) $data['payment_plan_id']);
         $link = $this->secureLink($request);
+        $directSquare = $data['method'] === 'card' && $this->methods->general()['card_provider'] === 'square'
+            && $this->squareFees->clientConfiguration()['experience'] === 'landpay';
+        $checkoutKey = $directSquare ? $request->validate(['checkout_key' => ['required', 'uuid']])['checkout_key'] : null;
+        if ($checkoutKey && ($existing = $this->cardAttempt($request, $plan, $checkoutKey))) {
+            return redirect()->route($link ? 'secure-invoice.payment.show' : 'portal.make-payment.show', $existing);
+        }
         $invoiceId = $this->invoiceId($request, $plan, $data['invoice_id'] ?? null);
         $this->validateSecureAmount($request, Money::toCents($data['amount']));
         $method = $this->methods->method($data['method']);
@@ -75,16 +81,26 @@ class MakePaymentController extends Controller
             } else {
                 $fee = 0;
             }
-            $intent = ClientPaymentIntent::query()->create([
-                'payment_plan_id' => $plan->id, 'invoice_id' => $invoiceId,
-                'client_id' => $client->id, 'portal_account_id' => $account?->id,
-                'method' => 'card', 'amount' => $baseAmount + $fee, 'base_amount' => $baseAmount,
-                'processing_fee_amount' => $fee, 'card_type' => $data['square_card_type'] ?? null,
-                'payment_type' => 'regular', 'overpayment_disposition' => $data['overpayment_disposition'] ?? null,
-                'client_note' => $data['client_note'] ?? null, 'status' => 'announced',
-                'provider' => $landpay ? 'square' : null,
-                'expires_at' => now()->addDays($this->methods->general()['intent_expiry_days']),
-            ]);
+            $intent = DB::transaction(function () use ($request, $plan, $checkoutKey, $invoiceId, $client, $account, $baseAmount, $fee, $data, $landpay) {
+                PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
+                if ($checkoutKey && ($existing = $this->cardAttempt($request, $plan, $checkoutKey))) return $existing;
+                $intent = new ClientPaymentIntent([
+                    'payment_plan_id' => $plan->id, 'invoice_id' => $invoiceId,
+                    'client_id' => $client->id, 'portal_account_id' => $account?->id,
+                    'method' => 'card', 'amount' => $baseAmount + $fee, 'base_amount' => $baseAmount,
+                    'processing_fee_amount' => $fee, 'card_type' => $data['square_card_type'] ?? null,
+                    'payment_type' => 'regular', 'overpayment_disposition' => $data['overpayment_disposition'] ?? null,
+                    'client_note' => $data['client_note'] ?? null, 'status' => 'announced',
+                    'provider' => $landpay ? 'square' : null,
+                    'expires_at' => now()->addDays($this->methods->general()['intent_expiry_days']),
+                ]);
+                if ($checkoutKey) $intent->forceFill(['uuid' => $checkoutKey]);
+                $intent->save();
+                return $intent;
+            }, 3);
+            if (! $intent->wasRecentlyCreated) {
+                return redirect()->route($link ? 'secure-invoice.payment.show' : 'portal.make-payment.show', $intent);
+            }
             if ($landpay) {
                 $intent = $this->squareCards->pay($intent, $data['square_source_id']);
                 return redirect()->route($link ? 'secure-invoice.payment.show' : 'portal.make-payment.show', $intent);
@@ -138,7 +154,7 @@ class MakePaymentController extends Controller
         $this->authorizeIntent($request, $intent);
         DB::transaction(function () use ($intent): void {
             $locked = ClientPaymentIntent::query()->lockForUpdate()->findOrFail($intent->id);
-            abort_unless($locked->status === 'announced', 409);
+            abort_unless($locked->status === 'announced' && $locked->method !== 'card', 409);
             $locked->update(['status' => 'cancelled', 'cancelled_at' => now()]);
             AdminNotice::query()->where('client_payment_intent_id', $locked->id)->whereNull('dismissed_at')->update(['dismissed_at' => now()]);
         });
@@ -161,7 +177,7 @@ class MakePaymentController extends Controller
             ? (strlen($postalDigits) === 9 ? substr($postalDigits, 0, 5).'-'.substr($postalDigits, 5) : $postalDigits) : null;
 
         $plans = $link
-            ? PaymentPlan::query()->whereKey($link->invoice->payment_plan_id)->whereIn('status', ['active', 'paused'])->with('invoices')->get()
+            ? PaymentPlan::query()->whereKey($link->invoice->payment_plan_id)->whereIn('status', ['active', 'paused'])->with(['invoices' => fn ($query) => $query->whereKey($link->invoice_id)])->get()
             : PaymentPlan::query()->whereIn('id', $account->activePlanIds())->whereIn('status', ['active', 'paused'])->with('invoices')->get();
         abort_if($plans->isEmpty(), 403);
         $methods = $this->methods->enabled();
@@ -181,7 +197,7 @@ class MakePaymentController extends Controller
             ? collect([$selected->id => max(0, $this->balances->invoiceBalance($link->invoice))])
             : $plans->mapWithKeys(fn (PaymentPlan $plan) => [$plan->id => (int) $plan->invoices->sum(fn ($invoice) => max(0, $this->balances->invoiceBalance($invoice)))]);
         $invoiceBalances = $plans->flatMap->invoices->mapWithKeys(fn (Invoice $invoice) => [$invoice->id => max(0, $this->balances->invoiceBalance($invoice))]);
-        $requestedInvoice = (int) ($input['invoice_id'] ?? $request->integer('invoice'));
+        $requestedInvoice = $link ? $link->invoice_id : (int) ($input['invoice_id'] ?? $request->integer('invoice'));
         $selectedInvoice = $selected->invoices->first(fn (Invoice $invoice) => $invoice->id === $requestedInvoice && ($invoiceBalances[$invoice->id] ?? 0) > 0);
         $requestedAmount = $request->query('amount');
         $amount = is_string($requestedAmount) && preg_match('/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/', $requestedAmount) && Money::toCents($requestedAmount) > 0
@@ -191,13 +207,31 @@ class MakePaymentController extends Controller
         $methodKeys = collect($methods)->pluck('key');
         $input += ['payment_plan_id' => $selected->id, 'invoice_id' => $selectedInvoice?->id, 'amount' => $amount, 'method' => $methodKeys->contains($requestedMethod) ? $requestedMethod : ($methods[0]['key'] ?? null)];
 
+        if ($link) $input = array_replace($input, ['payment_plan_id' => $selected->id, 'invoice_id' => $link->invoice_id]);
+
         return view('portal.make-payment.simple', [
             'plans' => $plans, 'planBalances' => $balances, 'invoiceBalances' => $invoiceBalances, 'selectedPlan' => $selected,
             'methods' => $methods, 'general' => $this->methods->general(),
             'square' => $this->squareFees->clientConfiguration(), 'squarePostalCode' => $squarePostalCode,
             'activeStates' => [], 'pendingNotifications' => $pendingNotifications, 'input' => $input,
-            'secureAccess' => (bool) $link,
+            'secureAccess' => (bool) $link, 'checkoutKey' => (string) Str::uuid(),
         ]);
+    }
+
+    private function cardAttempt(Request $request, PaymentPlan $plan, string $key): ?ClientPaymentIntent
+    {
+        if ($intent = ClientPaymentIntent::where('uuid', $key)->first()) {
+            $this->authorizeIntent($request, $intent);
+            abort_unless($intent->payment_plan_id === $plan->id && $intent->provider === 'square' && $intent->method === 'card', 404);
+            return $intent;
+        }
+        [, $client] = $this->identity($request);
+        // A refreshed form must not start another charge while the previous result is unknown.
+        return ClientPaymentIntent::where('payment_plan_id', $plan->id)->where('client_id', $client->id)
+            ->where('provider', 'square')->where('method', 'card')->whereNull('provider_checkout_id')
+            ->whereIn('status', ['announced', 'checkout_pending', 'review_required'])
+            ->when($this->secureLink($request), fn ($query, $link) => $query->where('invoice_id', $link->invoice_id))
+            ->oldest('id')->first();
     }
 
     private function identity(Request $request): array
@@ -230,7 +264,10 @@ class MakePaymentController extends Controller
 
     private function invoiceId(Request $request, PaymentPlan $plan, mixed $requested): ?int
     {
-        if ($link = $this->secureLink($request)) return $link->invoice_id;
+        if ($link = $this->secureLink($request)) {
+            abort_if($requested && (int) $requested !== $link->invoice_id, 404);
+            return $link->invoice_id;
+        }
         if (! $requested) return null;
         $invoice = Invoice::query()->whereKey((int) $requested)->where('payment_plan_id', $plan->id)
             ->whereIn('status', ['issued', 'partially_paid'])->firstOrFail();

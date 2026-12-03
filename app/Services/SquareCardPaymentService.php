@@ -39,38 +39,57 @@ class SquareCardPaymentService
             throw ValidationException::withMessages(['method' => 'Square is not connected.']);
         }
 
-        $feeInvoice = $intent->processing_fee_amount > 0 ? $this->feeInvoice($intent) : null;
         $sandbox = AppSetting::valueFor('square_environment', 'sandbox') !== 'live';
         $url = ($sandbox ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com').'/v2/payments';
-        $response = Http::withToken($secret)->withHeaders(['Square-Version' => '2026-07-15'])->post($url, [
-            'source_id' => $sourceId,
-            'idempotency_key' => $intent->uuid,
-            'amount_money' => ['amount' => $intent->amount, 'currency' => 'USD'],
-            'location_id' => AppSetting::valueFor('square_public_id', ''),
-            'reference_id' => $intent->uuid,
-            'note' => 'LandPay plan '.$intent->paymentPlan->plan_number,
-            'autocomplete' => true,
-        ]);
+        try {
+            $response = Http::withToken($secret)->withHeaders(['Square-Version' => '2026-07-15'])->post($url, [
+                'source_id' => $sourceId,
+                'idempotency_key' => $intent->uuid,
+                'amount_money' => ['amount' => $intent->amount, 'currency' => 'USD'],
+                'location_id' => AppSetting::valueFor('square_public_id', ''),
+                'reference_id' => $intent->uuid,
+                'note' => 'LandPay plan '.$intent->paymentPlan->plan_number,
+                'autocomplete' => true,
+            ]);
+        } catch (\Illuminate\Http\Client\ConnectionException $exception) {
+            report($exception);
+            return $this->requireReview($intent, 'Square may have charged this payment, but its response was not received. Do not charge again until reconciled.');
+        }
+        if ($response->serverError() || $response->status() === 408) {
+            return $this->requireReview($intent, 'Square returned an uncertain result. Verify the charge before retrying.');
+        }
         $payment = $response->json('payment');
-        if (! $response->successful() || ($payment['status'] ?? null) !== 'COMPLETED') {
+        if ($response->successful() && ($payment['status'] ?? null) !== 'COMPLETED') {
+            return $this->requireReview($intent, 'Square has not confirmed completion. Verify the charge before retrying.');
+        }
+        if (! $response->successful()) {
             $errors = collect($response->json('errors', []))->map(fn ($error) => collect($error)->only(['category', 'code', 'detail', 'field'])->all())->values()->all();
             Log::warning('Square card payment failed.', ['intent_uuid' => $intent->uuid, 'http_status' => $response->status(), 'errors' => $errors]);
-            $intent->update(['status' => 'failed']);
+            ClientPaymentIntent::whereKey($intent->id)->where('status', '!=', 'received')->update(['status' => 'failed']);
+            if ($intent->fresh()->status === 'received') return $intent->fresh();
             throw ValidationException::withMessages(['method' => collect($errors)->pluck('detail')->filter()->first() ?: 'Square could not complete this card payment.']);
         }
 
-        $intent->update([
-            'provider_payment_id' => $payment['id'],
-            'card_type' => strtoupper((string) ($payment['card_details']['card']['card_type'] ?? $intent->card_type)),
-            'status' => 'checkout_pending',
-        ]);
+        return $this->complete($intent, $payment, $actor);
+    }
 
+    // Shared by the checkout response and signed webhooks; serialize both on the same intent.
+    public function complete(ClientPaymentIntent $intent, array $payment, ?User $actor = null): ClientPaymentIntent
+    {
         try {
-            return DB::transaction(function () use ($intent, $feeInvoice, $payment, $actor): ClientPaymentIntent {
+            return DB::transaction(function () use ($intent, $payment, $actor): ClientPaymentIntent {
                 $locked = ClientPaymentIntent::query()->lockForUpdate()->findOrFail($intent->id);
-                if ($locked->status === 'received') {
-                    return $locked;
+                if ($locked->status === 'received') return $locked;
+                if (($payment['status'] ?? null) !== 'COMPLETED' || empty($payment['id'])
+                    || (isset($payment['amount_money']) && ((int) ($payment['amount_money']['amount'] ?? 0) !== $locked->amount || ($payment['amount_money']['currency'] ?? '') !== 'USD'))
+                    || ($locked->provider_payment_id && $locked->provider_payment_id !== $payment['id'])) {
+                    throw new \RuntimeException('Square payment does not match the checkout.');
                 }
+                $locked->update([
+                    'provider_payment_id' => $payment['id'],
+                    'card_type' => strtoupper((string) ($payment['card_details']['card']['card_type'] ?? $locked->card_type)),
+                ]);
+                $feeInvoice = $locked->processing_fee_amount > 0 ? $this->feeInvoice($locked) : null;
                 $feeItem = null;
                 if ($locked->processing_fee_amount > 0 && $feeInvoice !== null) {
                     $feeItem = $this->postFee($locked, $feeInvoice);
@@ -98,12 +117,23 @@ class SquareCardPaymentService
                 return $locked->fresh();
             }, 3);
         } catch (Throwable $exception) {
-            $intent->update(['status' => 'review_required']);
-            AdminNotice::create(['type' => 'provider_payment_exception', 'client_id' => $intent->client_id, 'client_payment_intent_id' => $intent->id, 'title' => 'Online payment requires review', 'message' => 'Square charged '.Money::format($intent->amount).' for checkout '.$intent->uuid.', but LandPay could not post it automatically.']);
             report($exception);
-
-            return $intent->fresh();
+            return $this->requireReview($intent, 'Square payment could not be posted automatically. Verify and reconcile this checkout before charging again.');
         }
+    }
+
+    private function requireReview(ClientPaymentIntent $intent, string $message): ClientPaymentIntent
+    {
+        return DB::transaction(function () use ($intent, $message) {
+            $locked = ClientPaymentIntent::query()->lockForUpdate()->findOrFail($intent->id);
+            if ($locked->status === 'received') return $locked;
+            $locked->update(['status' => 'review_required']);
+            AdminNotice::firstOrCreate(
+                ['type' => 'provider_payment_exception', 'client_payment_intent_id' => $locked->id],
+                ['client_id' => $locked->client_id, 'title' => 'Online payment requires review', 'message' => $message.' Checkout '.$locked->uuid.'.'],
+            );
+            return $locked;
+        }, 3);
     }
 
     private function feeInvoice(ClientPaymentIntent $intent): ?Invoice

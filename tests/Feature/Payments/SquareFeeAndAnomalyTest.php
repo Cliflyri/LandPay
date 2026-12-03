@@ -158,6 +158,112 @@ class SquareFeeAndAnomalyTest extends TestCase
         $this->assertSame($base === 13550 ? 'paid' : 'partially_paid', $invoice->fresh()->status->value);
     }
 
+
+    public static function uncertainCheckouts(): array
+    {
+        return ['portal timeout' => [false, true], 'portal server error' => [false, false], 'secure invoice timeout' => [true, true]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('uncertainCheckouts')]
+    public function test_client_timeout_blocks_retries_and_completed_webhook_recovers_once_with_fee(bool $secure, bool $timeout): void
+    {
+        [$admin, $client, $plan, $account] = $this->records(withAccount: true);
+        $invoice = app(\App\Services\FirstPaymentInvoiceService::class)->issue($plan, $admin, 10000, today(), today()->addDays(5));
+        AppSetting::putMany(['card_provider' => 'square', 'payment_card_enabled' => '1', 'square_checkout_experience' => 'landpay', 'square_environment' => 'sandbox', 'square_public_id' => 'LOCATION', 'square_processing_fee_enabled' => '1', 'square_processing_fee_percent' => '2.9', 'square_processing_fee_amount' => '30']);
+        AppSetting::putEncrypted('square_api_secret', 'square-secret');
+        AppSetting::putEncrypted('square_webhook_secret', 'square-secret');
+        Http::preventStrayRequests();
+        $attempts = 0;
+        Http::fake(function () use (&$attempts, $timeout) {
+            $attempts++;
+            if ($timeout) throw new \Illuminate\Http\Client\ConnectionException('Response lost after charge');
+            return Http::response([], 500);
+        });
+        $prefix = $secure ? 'secure-invoice.payment.' : 'portal.make-payment.';
+        if ($secure) {
+            $this->actingAs($admin)->post(route('admin.invoices.secure-link.store', $invoice));
+            $this->get(session('secure_link_url'))->assertRedirect();
+        }
+        $view = $this->actingAs($account, 'client')->get(route($prefix.'create'))->assertOk();
+        $data = ['checkout_key' => $view->viewData('checkoutKey'), 'payment_plan_id' => $plan->id, 'invoice_id' => $invoice->id, 'amount' => '100.00', 'method' => 'card', 'square_source_id' => 'token', 'square_card_type' => 'CREDIT'];
+        $this->post(route($prefix.'store'), $data)->assertRedirect();
+        $intent = ClientPaymentIntent::query()->sole();
+        $this->assertSame('review_required', $intent->status);
+        $this->assertDatabaseHas('admin_notices', ['client_payment_intent_id' => $intent->id, 'type' => 'provider_payment_exception']);
+        $this->get(route($prefix.'show', $intent))->assertOk()->assertSee('Do not submit another payment');
+        $this->post(route($prefix.'store'), $data)->assertRedirect(route($prefix.'show', $intent));
+        $freshKey = $this->get(route($prefix.'create'))->viewData('checkoutKey');
+        $this->post(route($prefix.'store'), array_replace($data, ['checkout_key' => $freshKey]))->assertRedirect(route($prefix.'show', $intent));
+        $this->assertSame(1, $attempts);
+        $this->assertDatabaseCount('client_payment_intents', 1);
+        $this->assertDatabaseCount('payments', 0);
+
+        $payload = ['type' => 'payment.updated', 'data' => ['object' => ['payment' => ['id' => 'recovered-payment', 'reference_id' => $intent->uuid, 'status' => 'COMPLETED', 'amount_money' => ['amount' => 10320, 'currency' => 'USD']]]]];
+        $this->squareWebhook($payload)->assertOk();
+        $this->squareWebhook($payload)->assertOk();
+        $this->assertSame('received', $intent->fresh()->status);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertSame(0, app(FinancialBalanceService::class)->invoiceBalance($invoice));
+        $this->assertSame(90000, app(FinancialBalanceService::class)->contractBalance($plan));
+        $this->assertSame(1, $invoice->items()->where('description', 'Processing Fee')->count());
+        $this->assertSame(1, AdminNotice::where('client_payment_intent_id', $intent->id)->where('type', 'online_payment_received')->count());
+        // Replaying the original form still succeeds after its invoice is fully paid.
+        $this->post(route($prefix.'store'), $data)->assertRedirect(route($prefix.'show', $intent));
+        $this->assertSame(1, $attempts);
+    }
+
+    public function test_direct_square_webhook_rejects_amount_mismatch_and_retries_posting_failure(): void
+    {
+        [$admin, $client, $plan] = $this->records();
+        AppSetting::putEncrypted('square_webhook_secret', 'square-secret');
+        $intent = ClientPaymentIntent::create(['payment_plan_id' => $plan->id, 'client_id' => $client->id, 'method' => 'card', 'amount' => 10000, 'base_amount' => 10000, 'payment_type' => 'regular', 'overpayment_disposition' => 'principal', 'provider' => 'square', 'status' => 'review_required', 'provider_payment_id' => 'recover-posting']);
+        $payload = ['type' => 'payment.updated', 'data' => ['object' => ['payment' => ['id' => 'recover-posting', 'reference_id' => $intent->uuid, 'status' => 'COMPLETED', 'amount_money' => ['amount' => 9999, 'currency' => 'USD']]]]];
+        $this->squareWebhook($payload)->assertOk();
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame('review_required', $intent->fresh()->status);
+        $invalid = $payload;
+        unset($invalid['data']['object']['payment']['amount_money']);
+        $this->squareWebhook($invalid)->assertOk();
+        $invalid['data']['object']['payment']['amount_money'] = ['amount' => 10000, 'currency' => 'EUR'];
+        $this->squareWebhook($invalid)->assertOk();
+        $this->assertDatabaseCount('payments', 0);
+        $payload['data']['object']['payment']['amount_money']['amount'] = 10000;
+        $this->squareWebhook($payload)->assertOk();
+        $this->squareWebhook($payload)->assertOk();
+        $this->assertSame('received', $intent->fresh()->status);
+        $this->assertDatabaseCount('payments', 1);
+    }
+
+
+    public function test_webhook_before_checkout_response_posts_once_and_client_key_is_scoped(): void
+    {
+        [$admin, $client, $plan, $account] = $this->records(withAccount: true);
+        AppSetting::putMany(['card_provider' => 'square', 'payment_card_enabled' => '1', 'square_checkout_experience' => 'landpay', 'square_environment' => 'sandbox']);
+        AppSetting::putEncrypted('square_api_secret', 'square-secret');
+        AppSetting::putEncrypted('square_webhook_secret', 'square-secret');
+        Http::preventStrayRequests();
+        Http::fake(function ($request) {
+            $payment = ['id' => 'webhook-first', 'reference_id' => $request['reference_id'], 'status' => 'COMPLETED', 'amount_money' => $request['amount_money']];
+            $this->squareWebhook(['type' => 'payment.updated', 'data' => ['object' => ['payment' => $payment]]])->assertOk();
+            return Http::response(['payment' => $payment]);
+        });
+        $view = $this->actingAs($account, 'client')->get(route('portal.make-payment.create'))->assertOk();
+        $data = ['checkout_key' => $view->viewData('checkoutKey'), 'payment_plan_id' => $plan->id, 'amount' => '100.00', 'method' => 'card', 'square_source_id' => 'token', 'square_card_type' => 'DEBIT', 'overpayment_disposition' => 'principal'];
+        $this->post(route('portal.make-payment.store'), $data)->assertRedirect();
+        $intent = ClientPaymentIntent::query()->sole();
+        $this->assertSame('received', $intent->status);
+        $this->post(route('portal.make-payment.store'), $data)->assertRedirect(route('portal.make-payment.show', $intent));
+        $this->assertDatabaseCount('payments', 1);
+        Http::assertSentCount(1);
+        // Even a known key belonging to another client cannot be reused.
+        $otherClient = $client->replicate(['uuid', 'email']);
+        $otherClient->email = 'other@example.com';
+        $otherClient->save();
+        $intent->update(['client_id' => $otherClient->id]);
+        $this->post(route('portal.make-payment.store'), $data)->assertNotFound();
+        Http::assertSentCount(1);
+    }
+
     private function squareWebhook(array $payload)
     {
         $body = json_encode($payload, JSON_THROW_ON_ERROR);

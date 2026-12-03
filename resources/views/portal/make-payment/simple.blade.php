@@ -31,8 +31,8 @@
             @csrf
             @if($adminPayment ?? false)
             <input type="hidden" name="client_id" value="{{ $paymentClient->id }}">
-            <input type="hidden" name="checkout_key" value="{{ $checkoutKey }}">
             @endif
+            <input type="hidden" name="checkout_key" value="{{ $checkoutKey }}">
 
             <div class="row g-3">
 
@@ -44,6 +44,7 @@
                     <input type="hidden" id="payment-invoice" name="invoice_id" value="{{ $input['invoice_id'] ?? '' }}">
                     <select class="form-select" id="payment-plan" name="payment_plan_id">
                         @foreach($plans as $plan)
+                            @unless($secureAccess ?? false)
                             <option
                                 value="{{ $plan->id }}"
                                 data-open-cents="{{ $planBalances[$plan->id] }}"
@@ -53,6 +54,7 @@
                             >
                                 {{ $plan->plan_number }} &mdash; {{ $plan->title }} ({{ \App\Support\Money::format($planBalances[$plan->id]) }} open)
                             </option>
+                            @endunless
                             @foreach($plan->invoices->filter(fn($invoice) => in_array($invoice->status->value ?? $invoice->status,['issued','partially_paid'],true) && ($invoiceBalances[$invoice->id] ?? 0) > 0)->sortBy([['due_date','asc'],['id','asc']]) as $invoice)
                                 <option
                                     value="{{ $plan->id }}"
@@ -87,7 +89,7 @@
                     </div>
 
                     <div class="form-text">
-                        Total open invoices for this plan.
+                        {{ ($secureAccess ?? false) ? 'Remaining balance for this invoice.' : 'Total open invoices for this plan.' }}
                         @if($general['allow_custom_amount'])
                             You may enter a different amount.
                         @endif
@@ -980,7 +982,7 @@
                 }
 
                 if (pendingSquareToken) {
-                    @if($adminPayment ?? false) b.disabled = true; @endif
+                    b.disabled = true;
                     form.submit();
                     return;
                 }

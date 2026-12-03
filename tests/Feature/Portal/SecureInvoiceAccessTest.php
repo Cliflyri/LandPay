@@ -84,6 +84,24 @@ class SecureInvoiceAccessTest extends TestCase
         $this->assertDatabaseCount('portal_invitations',0);
     }
 
+
+    public function test_payment_page_exposes_only_linked_invoice_and_rejects_another_selection(): void
+    {
+        [$admin, $invoice] = $this->invoice();
+        $other = app(\App\Services\FirstPaymentInvoiceService::class)->issue($invoice->paymentPlan, $admin, 7777, today(), today()->addDays(5));
+        $this->actingAs($admin)->post(route('admin.invoices.secure-link.store', $invoice));
+        $this->get(session('secure_link_url'))->assertRedirect();
+        $view = $this->get(route('secure-invoice.payment.create', ['invoice' => $other->id]))->assertOk()
+            ->assertSee($invoice->invoice_number)->assertDontSee($other->invoice_number);
+        $this->assertSame([$invoice->id], $view->viewData('plans')->sole()->invoices->pluck('id')->all());
+        $this->assertSame($invoice->id, $view->viewData('input')['invoice_id']);
+        $data = ['payment_plan_id' => $invoice->payment_plan_id, 'invoice_id' => $other->id, 'amount' => '1.00', 'method' => 'zelle'];
+        $this->postJson(route('secure-invoice.payment.store'), $data)->assertNotFound();
+        $this->assertDatabaseCount('client_payment_intents', 0);
+        $this->postJson(route('secure-invoice.payment.store'), array_replace($data, ['invoice_id' => $invoice->id]))->assertOk();
+        $this->assertDatabaseHas('client_payment_intents', ['invoice_id' => $invoice->id, 'amount' => 100]);
+    }
+
     private function invoice(): array
     {
         $admin = User::factory()->create();

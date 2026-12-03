@@ -32,7 +32,18 @@ class ProviderWebhookController extends Controller
 
         $data = $provider === 'square' ? $this->squareData($payload) : $this->stripeData($payload);
         if ($data === null) return response('ignored', 200);
-        $intent = ClientPaymentIntent::query()->where('provider_checkout_id', $data['checkout_id'])->first();
+        if ($provider === 'square' && filled($payload['data']['object']['payment']['reference_id'] ?? null)) {
+            $direct = ClientPaymentIntent::where('uuid', $payload['data']['object']['payment']['reference_id'])
+                ->where('provider', 'square')->where('method', 'card')->whereNull('provider_checkout_id')->first();
+            if ($direct) {
+                $squarePayment = $payload['data']['object']['payment'];
+                $squarePayment['amount_money'] = ['amount' => $data['amount'], 'currency' => $data['currency']];
+                app(\App\Services\SquareCardPaymentService::class)->complete($direct, $squarePayment);
+                return response('ok', 200);
+            }
+        }
+        if (blank($data['checkout_id'])) return response('ignored', 200);
+        $intent = ClientPaymentIntent::query()->where('provider', $provider)->where('provider_checkout_id', $data['checkout_id'])->first();
         if (! $intent) return response('ignored', 200);
         if ($intent->status === 'received' || filled($intent->provider_payment_id)) return response('ok', 200);
         if ($data['amount'] !== $intent->amount || $data['currency'] !== 'USD') {
