@@ -27,7 +27,7 @@ Limits apply before any processing fee.</p>@endif
 <h2>{{$method['name']}}</h2><p>Payment amount: <strong>$<span data-amount>0.00</span></strong></p>
 @if($method['key']==='card')
 <p class="message">Credit card payments may include a processing fee. You'll see the fee and total before you pay.</p>
-<label for="payer-name">Your name</label><input id="payer-name" name="payer_name" autocomplete="name" maxlength="120">
+<label for="payer-name">Your Full Name</label><input id="payer-name" name="payer_name" autocomplete="name" maxlength="120">
 <label for="payer-email">Email for your confirmation</label><input id="payer-email" name="payer_email" type="email" autocomplete="email" maxlength="254">
 <label for="purpose">What is this payment for?</label><textarea id="purpose" name="purpose" rows="2" maxlength="1000"></textarea>
 <div class="honeypot" aria-hidden="true"><label for="website">Leave blank</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
