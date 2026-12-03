@@ -4,7 +4,7 @@ use App\Mail\PublicPaymentMail;
 use App\Models\{AdminNotice, AppSetting, PublicPayment, PublicPaymentEmail, User};
 use App\Services\PublicPaymentEmailService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\{Crypt, Http, Mail};
+use Illuminate\Support\Facades\{Crypt, Http, Mail, Log};
 use Tests\TestCase;
 class PublicPaymentTest extends TestCase
 {
@@ -39,21 +39,16 @@ class PublicPaymentTest extends TestCase
         ])->assertOk()->json();
         return ['token'=>$token,'quote'=>$quote['quote'],'source_id'=>'test-source'];
     }
-    private function fakeSquare(string $actualType = 'CREDIT'): void
+    private function fakeSquare(string $actualType = 'CREDIT', string $status = 'COMPLETED'): void
     {
-        $authorized = [];
-        Http::fake(function ($request) use (&$authorized,$actualType) {
-            if ((str_ends_with($request->url(),'/complete') || str_ends_with($request->url(),'/cancel')) && $request->body() !== '{}') {
-                return Http::response(['errors'=>[['code'=>'BAD_REQUEST','detail'=>'Expected a JSON object.']]],400);
+        Http::fake(function ($request) use ($actualType,$status) {
+            if (! str_ends_with($request->url(),'/v2/payments') || $request['autocomplete'] !== true) {
+                return Http::response(['errors'=>[['code'=>'BAD_REQUEST']]],400);
             }
-            if (str_ends_with($request->url(),'/complete')) return Http::response(['payment'=>array_replace($authorized,['status'=>'COMPLETED'])]);
-            if (str_ends_with($request->url(),'/cancel')) return Http::response(['payment'=>array_replace($authorized,['status'=>'CANCELED'])]);
-            $authorized = [
+            return Http::response(['payment'=>[
                 'id'=>'square-public-1','reference_id'=>$request['reference_id'],'amount_money'=>$request['amount_money'],
-                'location_id'=>$request['location_id'],'status'=>'APPROVED','card_details'=>['card'=>['card_type'=>$actualType]],
-            ];
-            $this->assertFalse($request['autocomplete']);
-            return Http::response(['payment'=>$authorized]);
+                'location_id'=>$request['location_id'],'status'=>$status,'card_details'=>['card'=>['card_type'=>$actualType]],
+            ]]);
         });
     }
     private function webhook(PublicPayment $payment, array $changes = [])
@@ -88,7 +83,7 @@ class PublicPaymentTest extends TestCase
         $payment = PublicPayment::sole();
         $this->webhook($payment)->assertOk();
         $this->webhook($payment)->assertOk();
-        Http::assertSentCount(2);
+        Http::assertSentCount(1);
         $this->assertDatabaseCount('public_payments',1);
         $this->assertDatabaseCount('payments',0);
         $this->assertDatabaseCount('payment_plans',0);
@@ -101,7 +96,7 @@ class PublicPaymentTest extends TestCase
         $this->artisan('public-payments:process')->assertSuccessful();
         $this->artisan('public-payments:process')->assertSuccessful();
         Mail::assertSent(PublicPaymentMail::class,2);
-        Http::assertSentCount(2);
+        Http::assertSentCount(1);
         $payerMail = new PublicPaymentMail($payment,'payer');
         $this->assertStringNotContainsString('landpay.mohavedeals.com',$payerMail->render());
     }
@@ -120,12 +115,50 @@ class PublicPaymentTest extends TestCase
         $this->assertDatabaseCount('public_payment_emails',2);
     }
 
-    public function test_forged_fee_card_type_is_cancelled_before_capture(): void
+    public function test_debit_payment_uses_reviewed_total_without_separate_capture_or_cancel(): void
     {
-        $this->configure(); $this->fakeSquare('CREDIT');
-        $this->postPublic('charge',$this->checkout('DEBIT'))->assertOk()->assertJson(['status'=>'failed']);
-        Http::assertNotSent(fn ($request) => str_ends_with($request->url(),'/complete'));
-        Http::assertSent(fn ($request) => str_ends_with($request->url(),'/cancel'));
+        $this->configure(); $this->fakeSquare('DEBIT');
+        $this->postPublic('charge',$this->checkout('DEBIT'))->assertOk()->assertJson(['status'=>'received','fee'=>0,'total'=>10000]);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['autocomplete'] === true && $request['amount_money']['amount'] === 10000);
+        Http::assertNotSent(fn ($request) => str_ends_with($request->url(),'/complete') || str_ends_with($request->url(),'/cancel'));
+    }
+
+    public function test_unexpected_authorization_is_retained_for_review_without_another_charge(): void
+    {
+        $this->configure(); $this->fakeSquare('CREDIT','APPROVED');
+        $data = $this->checkout();
+        $this->postPublic('charge',$data)->assertOk()->assertJson(['status'=>'review_required']);
+        $this->postPublic('charge',$data)->assertOk()->assertJson(['status'=>'review_required']);
+        $this->assertSame('square-public-1',PublicPayment::sole()->provider_payment_id);
+        $this->assertDatabaseCount('public_payment_emails',0);
+        Http::assertSentCount(1);
+    }
+
+    public function test_decline_logs_square_error_codes_without_payment_source_or_payer_details(): void
+    {
+        $this->configure(); $data = $this->checkout();
+        Log::spy();
+        Http::fake(fn () => Http::response(['errors'=>[[
+            'category'=>'PAYMENT_METHOD_ERROR','code'=>'CARD_DECLINED','detail'=>'private provider detail',
+        ]]],400));
+        $this->postPublic('charge',$data)->assertOk()->assertJson(['status'=>'failed']);
+        $this->assertDatabaseCount('public_payment_emails',0);
+        Log::shouldHaveReceived('warning')->once()->with('Square public payment failed.', \Mockery::on(
+            fn ($context) => $context['http_status'] === 400 && $context['payment_uuid'] === PublicPayment::sole()->uuid
+                && $context['errors'] === [['category'=>'PAYMENT_METHOD_ERROR','code'=>'CARD_DECLINED']]
+                && ! str_contains(json_encode($context),'test-source')
+                && ! str_contains(json_encode($context),'jane@example.com')
+        ));
+    }
+
+    public function test_square_server_error_is_uncertain_and_retry_does_not_charge_again(): void
+    {
+        $this->configure(); $data = $this->checkout();
+        Http::fake(fn () => Http::response(['errors'=>[['code'=>'INTERNAL_SERVER_ERROR']]],500));
+        $this->postPublic('charge',$data)->assertOk()->assertJson(['status'=>'review_required']);
+        $this->postPublic('charge',$data)->assertOk()->assertJson(['status'=>'review_required']);
+        Http::assertSentCount(1);
         $this->assertDatabaseCount('public_payment_emails',0);
     }
 
@@ -167,7 +200,7 @@ class PublicPaymentTest extends TestCase
         app(PublicPaymentEmailService::class)->deliver($email->fresh());
         app(PublicPaymentEmailService::class)->deliver($email->fresh());
         Mail::assertSent(PublicPaymentMail::class,1);
-        Http::assertSentCount(2);
+        Http::assertSentCount(1);
         $this->assertSame(1,AdminNotice::where('type','public_payment_received')->count());
     }
 
@@ -194,7 +227,7 @@ class PublicPaymentTest extends TestCase
         $this->postPublic('charge',$new)->assertOk()->assertJson(['status'=>'received']);
         $this->postPublic('charge',$new)->assertOk()->assertJson(['status'=>'received']);
         $this->postPublic('charge',$old)->assertOk()->assertJson(['status'=>'review_required']);
-        Http::assertSentCount(2);
+        Http::assertSentCount(1);
         $this->assertDatabaseCount('public_payments',2);
         $this->assertSame(2,PublicPayment::where('payer_email','jane@example.com')->count());
     }

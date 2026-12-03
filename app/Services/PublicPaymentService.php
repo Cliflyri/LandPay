@@ -2,7 +2,7 @@
 namespace App\Services;
 use App\Models\{AdminNotice, AppSetting, PublicPayment, PublicPaymentEmail};
 use App\Support\Money;
-use Illuminate\Support\Facades\{Cache, DB, Http};
+use Illuminate\Support\Facades\{Cache, DB, Http, Log};
 
 class PublicPaymentService
 {
@@ -22,31 +22,27 @@ class PublicPaymentService
             $response = $this->api($payment)->post($this->url($payment), [
                 'source_id'=>$source, 'idempotency_key'=>$payment->uuid, 'reference_id'=>$payment->uuid,
                 'amount_money'=>['amount'=>$payment->amount, 'currency'=>'USD'],
-                'location_id'=>$payment->location_id, 'autocomplete'=>false,
+                'location_id'=>$payment->location_id, 'autocomplete'=>true,
                 'note'=>'MohaveDeals public payment', 'buyer_email_address'=>$payment->payer_email,
             ]);
             if (! $response->successful()) {
+                Log::warning('Square public payment failed.', [
+                    'payment_uuid'=>$payment->uuid, 'http_status'=>$response->status(),
+                    'errors'=>collect($response->json('errors', []))->map(fn ($error) => \Illuminate\Support\Arr::only($error, ['category','code','field']))->all(),
+                ]);
                 if ($response->serverError() || $response->status() === 408) return $this->review($payment);
                 $declined = collect($response->json('errors', []))->contains(fn ($e) => in_array($e['code'] ?? '', ['CARD_DECLINED','GENERIC_DECLINE','INSUFFICIENT_FUNDS','TRANSACTION_LIMIT','CARD_NOT_SUPPORTED'], true));
                 return $this->failed($payment, $declined
                     ? 'Your card was declined. Try another card or contact your bank.'
                     : "Your payment didn't go through. Check your card details or try another card.");
             }
-            $cardPayment = $response->json('payment', []);
-            if (($cardPayment['status'] ?? '') !== 'APPROVED' || empty($cardPayment['id'])) return $this->review($payment);
-            PublicPayment::whereKey($payment->id)->where('status','!=','received')->update(['provider_payment_id'=>$cardPayment['id']]);
-            // Do not trust browser-supplied card type when deciding whether to collect a fee.
-            $actualType = $cardPayment['card_details']['card']['card_type'] ?? 'UNKNOWN';
-            if (! $this->matches($payment, $cardPayment)
-                || SquareProcessingFee::fromConfiguration($payment->base_amount, $actualType, $payment->fee_rules) !== $payment->processing_fee_amount) {
-                $cancel = $this->api($payment)->withBody('{}', 'application/json')->post($this->url($payment).'/'.rawurlencode($cardPayment['id']).'/cancel');
-                return $cancel->successful() && $cancel->json('payment.status') === 'CANCELED'
-                    ? $this->failed($payment, 'Your card needs a new fee review. No payment was collected; a temporary authorization may appear. Please start again.')
-                    : $this->review($payment);
-            }
-            $response = $this->api($payment)->withBody('{}', 'application/json')->post($this->url($payment).'/'.rawurlencode($cardPayment['id']).'/complete');
-            if (! $response->successful()) return $this->review($payment);
-            return $this->reconcile($payment, $response->json('payment', []));
+            $provider = $response->json('payment', []);
+            $result = $this->reconcile($payment, $provider);
+            if (in_array($result->status, ['received','failed'], true)) return $result;
+            Log::warning('Square public payment completion unconfirmed.', [
+                'payment_uuid'=>$payment->uuid, 'provider_status'=>$provider['status'] ?? null,
+            ]);
+            return $this->review($result);
         } catch (\Throwable $exception) {
             report($exception);
             return $this->review($payment);
