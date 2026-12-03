@@ -93,10 +93,24 @@
         document.querySelectorAll('[data-amount]').forEach(el => el.textContent = money(Math.round((Number(amount.value) || 0) * 100)));
     });
     $('#change-payment')?.addEventListener('click',reset);
-    document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click',async () => {
-        try { await navigator.clipboard.writeText(button.dataset.copy); tell('Copied.'); }
-        catch { tell('Please select and copy: ' + button.dataset.copy); }
-    }));
+    document.querySelectorAll('[data-copy]').forEach(button => {
+        let resetTimer;
+        const feedback = button.nextElementSibling;
+        button.addEventListener('click',async () => {
+            clearTimeout(resetTimer);
+            button.disabled = true;
+            feedback.textContent = '';
+            try {
+                await navigator.clipboard.writeText(button.dataset.copy);
+                button.textContent = '? Copied';
+                feedback.textContent = 'Copied to clipboard.';
+                resetTimer = setTimeout(() => { button.textContent = 'Copy'; feedback.textContent = ''; },2000);
+            } catch {
+                button.textContent = 'Copy';
+                feedback.textContent = 'Please select and copy the recipient above.';
+            } finally { button.disabled = false; }
+        });
+    });
     pay?.addEventListener('click',async () => {
         if (busy || submitted) return;
         if (!card) { tell('Secure card entry is still loading. Please try again in a moment.'); return; }

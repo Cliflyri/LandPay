@@ -11,6 +11,10 @@ if ($host !== 'mohavedeals.com' || !in_array($path, ['/pay','/pay/','/pay/form.j
     http_response_code(404);
     exit('Not found.');
 }
+// Routes include /pay explicitly. Do not let Symfony strip the physical
+// /pay directory from requests rewritten to this entry point.
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['PHP_SELF'] = '/index.php';
 define('LARAVEL_START', microtime(true));
 $base = '/home/mohavedeals/repositories/LandPay';
 try {
