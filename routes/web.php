@@ -126,6 +126,7 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->group(function (
     Route::put('settings/public-payments', [\App\Http\Controllers\Admin\PublicPaymentController::class,'settings'])->name('public-payments.settings');
     Route::get('public-payments', [\App\Http\Controllers\Admin\PublicPaymentController::class,'index'])->name('public-payments.index');
     Route::get('public-payments/{publicPayment}', [\App\Http\Controllers\Admin\PublicPaymentController::class,'show'])->name('public-payments.show');
+    Route::post('public-payments/{publicPayment}/actions/{action}', [\App\Http\Controllers\Admin\PublicPaymentController::class,'action'])->whereIn('action',['cancel','refund'])->middleware('throttle:5,1')->name('public-payments.action');
     Route::post('public-payments/{publicPayment}/check', [\App\Http\Controllers\Admin\PublicPaymentController::class,'check'])->name('public-payments.check');
     Route::post('public-payments/{publicPayment}/emails/{email}/retry', [\App\Http\Controllers\Admin\PublicPaymentController::class,'retry'])->name('public-payments.retry');
 

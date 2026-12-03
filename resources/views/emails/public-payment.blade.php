@@ -1,9 +1,15 @@
 <!doctype html><html lang="en"><body>
+@if($audience === 'refund')
+<h1>Payment refunded</h1>
+<p>{{ $payment->payer_name }}, your full payment of {{ \App\Support\Money::format($payment->amount) }}, including the processing fee, has been refunded to your original card.</p>
+<p>Your bank may take time to show the refund.</p>
+@else
 <h1>Payment received</h1>
 <p>Thank you, {{ $payment->payer_name }}. Your payment to MohaveDeals was received.</p>
 <p>Payment: {{ \App\Support\Money::format($payment->base_amount) }}<br>
 Processing fee: {{ \App\Support\Money::format($payment->processing_fee_amount) }}<br>
 <strong>Total paid: {{ \App\Support\Money::format($payment->amount) }}</strong></p>
+@endif
 <p>For: {{ $payment->purpose }}</p>
 <p>Reference: {{ $payment->uuid }}<br>Square payment: {{ $payment->provider_payment_id }}</p>
 @if($audience === 'admin')

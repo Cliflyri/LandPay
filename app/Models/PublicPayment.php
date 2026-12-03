@@ -8,6 +8,7 @@ class PublicPayment extends Model
     {
         return ['base_amount'=>'integer', 'processing_fee_amount'=>'integer', 'amount'=>'integer', 'fee_rules'=>'array', 'received_at'=>'datetime'];
     }
+    public function actions() { return $this->hasMany(PublicPaymentAction::class); }
     public function emails() { return $this->hasMany(PublicPaymentEmail::class); }
     public function getRouteKeyName(): string { return 'uuid'; }
 }

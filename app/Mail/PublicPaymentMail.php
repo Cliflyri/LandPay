@@ -9,7 +9,7 @@ class PublicPaymentMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(from: new Address(config('mail.from.address'), 'MohaveDeals'),
-            subject: $this->audience === 'admin' ? 'Public payment received - '.\App\Support\Money::format($this->payment->amount) : 'Your MohaveDeals payment confirmation');
+            subject: $this->audience === 'refund' ? 'Your MohaveDeals refund confirmation' : ($this->audience === 'admin' ? 'Public payment received - '.\App\Support\Money::format($this->payment->amount) : 'Your MohaveDeals payment confirmation'));
     }
     public function content(): Content { return new Content(view: 'emails.public-payment'); }
     public function headers(): Headers { return new Headers(messageId: $this->payment->uuid.'.'.$this->audience.'@'.config('public_payments.host')); }

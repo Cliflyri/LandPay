@@ -48,7 +48,20 @@ An authorization whose response was lost may need manual review in Square;
 the application does not blindly capture or retry uncertain charges.
 Failed mail can be retried from the admin payment detail without charging.
 A mail stuck in 'sending' needs delivery verification before manual reset.
-Refunds/disputes are managed in Square; public payments are not plan ledger
-entries and this feature does not add a refund/dispute workflow.
+Public payment details support cancellation of APPROVED authorizations and
+full refunds (including the payer's processing fee). Apply the
+2026_12_03_130000_create_public_payment_actions migration before using them.
+The details page checks Square and hides actions if status cannot be verified.
+Actions require opening a confirmation dialog, a reason, and typing CANCEL
+or REFUND. A fresh Square check precedes submission. Admin, time, amount,
+reason, and outcome are recorded.
+The scheduler reconciles pending refunds and uncertain actions. Refund
+resubmissions reuse the original saved idempotency key and payload (up to
+five submissions); known refunds continue to be checked until terminal.
+A full refund confirmation email is queued only after Square says COMPLETED.
+Failed or unresolved actions stay visible for manual Square review. A second
+new refund request is not offered for a payment with a recorded refund action
+or external refund history. Partial refunds and disputes remain in Square.
+Test these controls with simulated/sandbox responses before live use.
 Disable public payments to stop new charges while existing status/webhook
 reconciliation and confirmation-email processing continue.

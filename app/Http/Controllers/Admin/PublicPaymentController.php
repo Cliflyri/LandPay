@@ -2,7 +2,7 @@
 namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\{AppSetting, PublicPayment, PublicPaymentEmail};
-use App\Services\{PaymentMethodConfigurationService, PublicPaymentEmailService, PublicPaymentService, PublicPaymentSettings};
+use App\Services\{PaymentMethodConfigurationService, PublicPaymentActionService, PublicPaymentEmailService, PublicPaymentService, PublicPaymentSettings};
 use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -35,9 +35,40 @@ class PublicPaymentController extends Controller
     {
         return view('admin.public-payments.index',['payments'=>PublicPayment::latest()->paginate(30)]);
     }
-    public function show(PublicPayment $publicPayment)
+    public function show(PublicPayment $publicPayment, PublicPaymentActionService $actions)
     {
-        return view('admin.public-payments.show',['payment'=>$publicPayment->load('emails')]);
+        $availableAction = null; $squareStatus = null; $actionWarning = null;
+        try {
+            $provider = $actions->snapshot($publicPayment);
+            $squareStatus = $provider['status'] ?? null;
+            $availableAction = $actions->eligible($publicPayment,$provider);
+        } catch (\Throwable $exception) {
+            report($exception);
+            $actionWarning = 'Square status is unavailable. Cancel and refund actions are hidden until it can be verified.';
+        }
+        return view('admin.public-payments.show',[
+            'payment'=>$publicPayment->load('emails','actions'), 'availableAction'=>$availableAction,
+            'squareStatus'=>$squareStatus, 'actionWarning'=>$actionWarning,
+        ]);
+    }
+    public function action(Request $request, PublicPayment $publicPayment, string $action, PublicPaymentActionService $service)
+    {
+        abort_unless(in_array($action,['cancel','refund'],true),404);
+        $data = $request->validate([
+            'confirmation'=>['required',Rule::in([strtoupper($action)])],
+            'reason'=>['required','string','max:192'],
+        ]);
+        try {
+            $result = $service->execute($publicPayment,$action,$request->user(),$data['reason']);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            report($exception);
+            return back()->with('warning','Could not confirm the action. Refresh the payment details to check its recorded status before doing anything in Square.');
+        }
+        return redirect()->route('admin.public-payments.show',$publicPayment)->with(
+            $result->status === 'completed' ? 'success' : 'warning',
+            $result->result ?: 'The action is being checked. Refresh the payment details for its status.');
     }
     public function check(PublicPayment $publicPayment, PublicPaymentService $service)
     {
@@ -54,7 +85,7 @@ class PublicPaymentController extends Controller
     }
     public function retry(PublicPayment $publicPayment, PublicPaymentEmail $email, PublicPaymentEmailService $service)
     {
-        abort_unless($email->public_payment_id === $publicPayment->id && $publicPayment->status === 'received',404);
+        abort_unless($email->public_payment_id === $publicPayment->id && in_array($publicPayment->status,['received','refunded'],true),404);
         abort_unless(in_array($email->status,['pending','failed'],true),409);
         $email->update(['attempts'=>0]);
         $service->deliver($email);

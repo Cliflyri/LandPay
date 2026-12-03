@@ -2,6 +2,7 @@
 @section('title','Public payment | LandPay')
 @section('content')
 <section class="admin-section"><div class="container-fluid dashboard-container"><div class="admin-heading"><h1>Public payment</h1><a href="{{route('admin.public-payments.index')}}">All public payments</a></div>
+@if($errors->any())<div class="alert alert-danger">{{$errors->first()}}</div>@endif
 @if(session('warning'))<div class="alert alert-warning">{{session('warning')}}</div>@endif
 @if(session('success'))<div class="alert alert-success">{{session('success')}}</div>@endif
 <div class="admin-next-card"><h2>{{$payment->payer_name}}</h2><p>{{$payment->payer_email}}</p><p><strong>Purpose:</strong> {{$payment->purpose}}</p>
@@ -9,6 +10,7 @@
 <p>Payment: {{\App\Support\Money::format($payment->base_amount)}}<br>Processing fee: {{\App\Support\Money::format($payment->processing_fee_amount)}}<br><strong>Total: {{\App\Support\Money::format($payment->amount)}}</strong></p>
 <p>Reference: {{$payment->uuid}}<br>Square payment: {{$payment->provider_payment_id ?: 'Not yet confirmed'}}<br>Environment: {{$payment->environment}}</p>
 @if($payment->status!=='received')<form method="post" action="{{route('admin.public-payments.check',$payment)}}">@csrf<button class="btn btn-outline-brand">Check Square status</button></form><p class="form-text">This checks an existing payment. It never starts another charge. If Square has no payment ID here, verify the reference in Square before resolving the payment.</p>@endif
+@include('admin.public-payments.actions')
 <h3 class="mt-4">Email delivery</h3>
 @forelse($payment->emails as $email)<p>{{$email->audience}}: {{$email->recipient}} &mdash; {{$email->status}}</p>
 @if(in_array($email->status,['pending','failed'],true))<form method="post" action="{{route('admin.public-payments.retry',[$payment,$email])}}">@csrf<button class="btn btn-sm btn-outline-brand">Retry email</button></form>@endif
