@@ -53,7 +53,7 @@ class PublicPaymentService
     {
         return DB::transaction(function () use ($payment, $provider) {
             $locked = PublicPayment::lockForUpdate()->findOrFail($payment->id);
-            if (in_array($locked->status,['received','refunded','canceled'],true)) return $locked;
+            if (in_array($locked->status,['received','refund_pending','refund_failed','refunded','canceled'],true)) return $locked;
             if (! $this->matches($locked, $provider)) return $this->review($locked);
             $locked->update(['provider_payment_id'=>$provider['id']]);
             if (in_array($provider['status'] ?? '', ['CANCELED','FAILED'], true)) {
@@ -83,7 +83,7 @@ class PublicPaymentService
     {
         return DB::transaction(function () use ($payment) {
             $locked = PublicPayment::lockForUpdate()->findOrFail($payment->id);
-            if (in_array($locked->status,['received','refunded','canceled'],true)) return $locked;
+            if (in_array($locked->status,['received','refund_pending','refund_failed','refunded','canceled'],true)) return $locked;
             $locked->update(['status'=>'review_required', 'status_message'=>"We couldn't confirm your payment. Your card may have been charged - please check your card charges before trying again."]);
             AdminNotice::firstOrCreate(['public_payment_id'=>$locked->id, 'type'=>'public_payment_review'], [
                 'title'=>'Public payment needs review', 'message'=>'Check Square before retrying or recording this payment. Payer: '.$locked->payer_name.'. Total: '.Money::format($locked->amount).'. Reference: '.$locked->uuid,
@@ -94,7 +94,7 @@ class PublicPaymentService
 
     private function failed(PublicPayment $payment, string $message): PublicPayment
     {
-        PublicPayment::whereKey($payment->id)->whereNotIn('status',['received','refunded','canceled'])->update(['status'=>'failed', 'status_message'=>$message]);
+        PublicPayment::whereKey($payment->id)->whereNotIn('status',['received','refund_pending','refund_failed','refunded','canceled'])->update(['status'=>'failed', 'status_message'=>$message]);
         return $payment->fresh();
     }
     private function matches(PublicPayment $payment, array $provider): bool

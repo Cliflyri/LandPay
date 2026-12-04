@@ -86,7 +86,7 @@ class PublicPaymentController extends Controller
     }
     public function retry(PublicPayment $publicPayment, PublicPaymentEmail $email, PublicPaymentEmailService $service)
     {
-        abort_unless($email->public_payment_id === $publicPayment->id && in_array($publicPayment->status,['received','refunded'],true),404);
+        abort_unless($email->public_payment_id === $publicPayment->id && in_array($publicPayment->status,['received','refund_pending','refund_failed','refunded'],true),404);
         abort_unless(in_array($email->status,['pending','failed'],true),409);
         $email->update(['attempts'=>0]);
         $service->deliver($email);

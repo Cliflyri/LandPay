@@ -126,7 +126,7 @@ class PublicPaymentActionService
         return match ($refund['status'] ?? '') {
             'COMPLETED'=>$this->finish($action,'completed','Square confirmed the full refund, including the processing fee.'),
             'FAILED','REJECTED'=>$this->finish($action,'failed','Square reports the refund '.strtolower($refund['status']).'.'),
-            'PENDING'=>$this->finish($action,'pending','Square is processing the refund. Confirmation will be sent when it completes.'),
+            'PENDING'=>$this->finish($action,'pending','Refund requested. Square accepted the refund and is processing the return to the card.'),
             default=>$this->finish($action,'unknown','Square has not confirmed the refund result.'),
         };
     }
@@ -135,8 +135,27 @@ class PublicPaymentActionService
         $result = DB::transaction(function () use ($action,$status,$message) {
             $locked = PublicPaymentAction::lockForUpdate()->findOrFail($action->id);
             if ($locked->status === 'completed') return $locked;
-            $locked->update(['status'=>$status,'result'=>Str::limit($message,250),'completed_at'=>$status === 'completed' ? now() : null]);
             $payment = PublicPayment::lockForUpdate()->findOrFail($locked->public_payment_id);
+            // Preserve acceptance through later lookup failures and migrate existing pending refunds on their next check.
+            $acceptedRefund = $locked->type === 'refund' && $locked->provider_refund_id
+                && (in_array($status, ['pending','completed'], true) || $locked->status === 'pending'
+                    || in_array($payment->status, ['refund_pending','refund_failed','refunded'], true));
+            $locked->update(['status'=>$status,'result'=>Str::limit($message,250),'completed_at'=>$status === 'completed' ? now() : null]);
+            if ($acceptedRefund && $status !== 'completed') {
+                $failed = $status === 'failed';
+                $payment->update([
+                    'status'=>$failed ? 'refund_failed' : 'refund_pending',
+                    'status_message'=>$failed
+                        ? 'Square could not complete the refund. Please contact us so we can resolve it.'
+                        : 'Refund requested. Square accepted the refund. Your bank may take time to show the credit.',
+                ]);
+                if ($status === 'pending') PublicPaymentEmail::firstOrCreate(
+                    ['public_payment_id'=>$payment->id,'audience'=>'refund_req'],['recipient'=>$payment->payer_email]);
+                if ($failed) {
+                    $message .= ' The refund needs resolution. Do not restore the plan payment automatically; review the refund and plan accounting status.';
+                    $locked->update(['result'=>Str::limit($message,250)]);
+                }
+            }
             if ($status === 'completed') {
                 $payment->update(['status'=>$locked->type === 'refund' ? 'refunded' : 'canceled','status_message'=>$message]);
                 AdminNotice::where('public_payment_id',$payment->id)->whereIn('type',['public_payment_review','public_action_'.$locked->type])->update(['dismissed_at'=>now()]);
@@ -148,13 +167,20 @@ class PublicPaymentActionService
                     ['public_payment_id'=>$payment->id,'audience'=>'refund'],['recipient'=>$payment->payer_email]);
             } elseif (in_array($status,['failed','unknown'],true)) {
                 AdminNotice::updateOrCreate(['public_payment_id'=>$payment->id,'type'=>'public_action_'.$locked->type],[
-                    'title'=>'Public payment '.$locked->type.' needs review','message'=>$message.' Reference: '.$payment->uuid,'dismissed_at'=>null,
+                    'title'=>$acceptedRefund && $status === 'failed' ? 'Refund failed - action required' : 'Public payment '.$locked->type.' needs review',
+                    'message'=>$message.' Reference: '.$payment->uuid,'dismissed_at'=>null,
+                    'client_id'=>$payment->planPayment?->payer_client_id,
+                    'payment_plan_id'=>$payment->planPayment?->financialTransaction->payment_plan_id,
                 ]);
             }
             return $locked;
         },3);
-        if ($result->type === 'refund' && $result->status === 'completed') {
+        if ($result->type === 'refund') {
             app(PublicPaymentAllocationService::class)->reverseRefund($result->payment);
+            // Send acceptance or immediate completion now; delivery failures use the existing outbox.
+            $audience = $result->status === 'completed' ? 'refund' : 'refund_req';
+            $email = $result->payment->emails()->where('audience',$audience)->where('status','pending')->first();
+            if ($email) app(PublicPaymentEmailService::class)->deliver($email);
         }
         return $result;
     }

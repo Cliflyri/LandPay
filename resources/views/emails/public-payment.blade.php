@@ -1,5 +1,9 @@
 <!doctype html><html lang="en"><body>
-@if($audience === 'refund')
+@if($audience === 'refund_req')
+<h1>Refund requested</h1>
+<p>{{ $payment->payer_name }}, Square accepted our request to refund your full payment of {{ \App\Support\Money::format($payment->amount) }}, including any processing fee, to your original card.</p>
+<p>Your bank may take time to show the credit. We will email you when Square confirms the refund is complete.</p>
+@elseif($audience === 'refund')
 <h1>Payment refunded</h1>
 <p>{{ $payment->payer_name }}, your full payment of {{ \App\Support\Money::format($payment->amount) }}, including the processing fee, has been refunded to your original card.</p>
 <p>Your bank may take time to show the refund.</p>

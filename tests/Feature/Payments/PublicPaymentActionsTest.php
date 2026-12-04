@@ -94,7 +94,7 @@ class PublicPaymentActionsTest extends TestCase
         Http::assertNotSent(fn ($r) => $r->method()!=='GET');
         $this->assertDatabaseCount('public_payment_actions',0);
     }
-    public function test_full_refund_stays_pending_until_confirmed_then_sends_one_receipt(): void
+    public function test_refund_sends_immediate_request_receipt_and_separate_completion_confirmation(): void
     {
         $p=$this->payment();
         Http::fake(fn ($r) => Http::response($r->method()==='GET'
@@ -103,8 +103,11 @@ class PublicPaymentActionsTest extends TestCase
         $this->act($p,'refund')->assertSessionHas('warning');
         $action=PublicPaymentAction::sole();
         $this->assertSame('pending',$action->status);
-        $this->assertSame('received',$p->fresh()->status);
-        $this->assertDatabaseCount('public_payment_emails',0);
+        $this->assertSame('refund_pending',$p->fresh()->status);
+        $this->assertDatabaseCount('public_payment_emails',1);
+        Mail::assertSent(PublicPaymentMail::class, fn ($mail) => $mail->audience === 'refund_req');
+        $this->assertSame('sent',PublicPaymentEmail::where('audience','refund_req')->sole()->status);
+        $this->assertStringContainsString('Refund requested',(new PublicPaymentMail($p->fresh(),'refund_req'))->render());
         $this->assertCount(1,Http::recorded(fn ($r) => $r->method()==='POST'));
         Http::assertSent(fn ($r) => $r->method()==='POST' && $r['amount_money']['amount']===10320
             && $r['idempotency_key']===$action->uuid && $r['payment_version_token']==='payment-version');
@@ -116,16 +119,38 @@ class PublicPaymentActionsTest extends TestCase
         $this->artisan('public-payments:process')->assertSuccessful();
         $this->assertSame('completed',$action->fresh()->status);
         $this->assertSame('refunded',$p->fresh()->status);
-        $this->assertDatabaseCount('public_payment_emails',1);
-        $this->assertSame('refund',PublicPaymentEmail::sole()->audience);
-        Mail::assertSent(PublicPaymentMail::class,1);
+        $this->assertDatabaseCount('public_payment_emails',2);
+        $this->assertSame('refund',PublicPaymentEmail::where('audience','refund')->sole()->audience);
+        Mail::assertSent(PublicPaymentMail::class,2);
         $this->assertStringContainsString('Payment refunded',(new PublicPaymentMail($p->fresh(),'refund'))->render());
         $this->assertSame(1,AdminNotice::where('type','public_payment_refund_completed')->count());
         Http::assertSentCount(1);
         app(PublicPaymentService::class)->reconcile($p,$this->provider($p));
         $this->assertSame('refunded',$p->fresh()->status);
-        $this->assertDatabaseCount('public_payment_emails',1);
+        $this->assertDatabaseCount('public_payment_emails',2);
     }
+    public function test_acceptance_email_failure_uses_outbox_retry_without_another_refund(): void
+    {
+        $p=$this->payment();
+        $mailFake=Mail::getFacadeRoot();
+        Http::fake(fn ($r) => Http::response($r->method()==='GET'
+            ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p,'PENDING')]));
+        Mail::shouldReceive('to')->once()->andThrow(new \RuntimeException('Mail unavailable'));
+        $this->act($p,'refund')->assertSessionHas('warning');
+        $this->assertSame('pending',PublicPaymentAction::sole()->status);
+        $this->assertSame('refund_pending',$p->fresh()->status);
+        $email=PublicPaymentEmail::where('audience','refund_req')->sole();
+        $this->assertSame('failed',$email->status);
+        Mail::swap($mailFake);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => throw new \RuntimeException('No Square request expected'));
+        $email->update(['updated_at'=>now()->subMinutes(6)]);
+        $this->artisan('public-payments:process')->assertSuccessful();
+        $this->assertSame('sent',$email->fresh()->status);
+        Mail::assertSent(PublicPaymentMail::class,1);
+        Http::assertNothingSent();
+    }
+
     public function test_lost_refund_response_reuses_saved_idempotency_key_and_exact_body(): void
     {
         $p=$this->payment(); $bodies=[];

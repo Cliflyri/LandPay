@@ -23,7 +23,7 @@ Total already paid: {{ \App\Support\Money::format($payment->amount) }}</p>
 </form>
 <h3>Allocation preview</h3>
 <ul>@foreach($preview['allocations'] as $allocation)<li>{{ $allocation['label'] }}@if(isset($allocation['invoice_number'])) ({{ $allocation['invoice_number'] }})@endif: {{ \App\Support\Money::format($allocation['amount']) }}</li>@endforeach</ul>
-<p>No new charge or notification will be sent. The original payment date is retained. A completed refund through LandPay will reverse this plan payment.</p>
+<p>No new charge or notification will be sent. The original payment date is retained. An accepted refund request through LandPay will reverse this plan payment.</p>
 <form method="post" action="{{ route('admin.public-payments.apply.store', $payment) }}">@csrf
 <input type="hidden" name="plan" value="{{ $plan->id }}"><input type="hidden" name="client_id" value="{{ $client->id }}">
 <input type="hidden" name="overpayment_disposition" value="{{ $disposition }}">

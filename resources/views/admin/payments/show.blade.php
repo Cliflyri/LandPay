@@ -117,7 +117,7 @@
         @if($payment->publicPayment)
             <div class="alert alert-info mt-4">Applied from a public payment.
                 <a href="{{ route('admin.public-payments.show', $payment->publicPayment) }}">View public payment / refund</a>.
-                Refunds reverse this plan payment after Square confirms completion.
+                Refunds reverse this plan payment when Square accepts the refund request.
             </div>
         @endif
         @unless($reversal || $payment->publicPayment)

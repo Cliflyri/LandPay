@@ -16,6 +16,7 @@ class PublicPaymentAllocationTest extends TestCase
     private function setupPayment(): array
     {
         $this->travelTo(now()->setDate(2026, 12, 3));
+        Http::swap(new \Illuminate\Http\Client\Factory());
         Http::preventStrayRequests();
         Mail::fake();
         // Payment predates both the client record and the plan's effective start.
@@ -46,7 +47,7 @@ class PublicPaymentAllocationTest extends TestCase
 
     private function refund(PublicPayment $p, string $status): array
     {
-        return ['id'=>'refund-1', 'payment_id'=>$p->provider_payment_id, 'location_id'=>$p->location_id,
+        return ['id'=>'refund-'.$p->id, 'payment_id'=>$p->provider_payment_id, 'location_id'=>$p->location_id,
             'amount_money'=>['amount'=>$p->amount, 'currency'=>'USD'], 'status'=>$status];
     }
 
@@ -141,7 +142,7 @@ class PublicPaymentAllocationTest extends TestCase
         $this->assertNotNull($p->fresh()->plan_reversed_at);
     }
 
-    public function test_pending_refund_keeps_plan_posted_and_completed_refund_reverses_exactly_once(): void
+    public function test_accepted_pending_refund_reverses_immediately_and_completion_does_not_reverse_again(): void
     {
         [$p, $admin, $plan, $client, $invoice] = $this->setupPayment();
         $balances = app(FinancialBalanceService::class);
@@ -153,9 +154,14 @@ class PublicPaymentAllocationTest extends TestCase
             ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'PENDING')]));
         $action = app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Requested');
         $this->assertSame('pending', $action->status);
-        $this->assertDatabaseMissing('admin_notices', ['type'=>'public_payment_plan_reversed']);
-        $this->assertFalse($posted->financialTransaction->reversedBy()->exists());
-        $this->assertNull($p->fresh()->plan_reversed_at);
+        $this->assertDatabaseHas('admin_notices', ['type'=>'public_payment_plan_reversed']);
+        $this->assertTrue($posted->financialTransaction->reversedBy()->exists());
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+        $this->assertSame('refund_pending', $p->fresh()->status);
+        $this->assertSame($before, [$balances->invoiceBalance($invoice), $balances->contractBalance($plan)]);
+        Mail::assertSent(\App\Mail\PublicPaymentMail::class, fn ($mail) => $mail->audience === 'refund_req');
+        app(\App\Services\PublicPaymentService::class)->reconcile($p, $this->provider($p));
+        $this->assertSame('refund_pending', $p->fresh()->status);
         Http::swap(new \Illuminate\Http\Client\Factory());
         Http::fake(fn () => Http::response(['refund'=>$this->refund($p, 'COMPLETED')]));
         app(PublicPaymentActionService::class)->refresh($action);
@@ -206,6 +212,98 @@ class PublicPaymentAllocationTest extends TestCase
         $this->assertNotNull(\App\Models\AdminNotice::where('type', 'public_payment_plan_reversal')->sole()->dismissed_at);
         $this->assertSame(1, $posted->financialTransaction->reversedBy()->count());
         Http::assertNothingSent();
+    }
+
+    public function test_refund_failure_after_acceptance_keeps_plan_reversed_and_alerts_admin(): void
+    {
+        foreach (['FAILED', 'REJECTED'] as $failure) {
+            [$p, $admin, $plan, $client] = $this->setupPayment();
+            $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+            $posted = $p->fresh()->planPayment;
+            Http::swap(new \Illuminate\Http\Client\Factory());
+            Http::fake(fn ($r) => Http::response($r->method() === 'GET'
+                ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'PENDING')]));
+            $action = app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Requested');
+            Http::swap(new \Illuminate\Http\Client\Factory());
+            Http::fake(fn () => Http::response(['refund'=>$this->refund($p, $failure)]));
+            app(PublicPaymentActionService::class)->refresh($action);
+            $this->assertSame('refund_failed', $p->fresh()->status);
+            $this->assertSame(1, $posted->financialTransaction->reversedBy()->count());
+            $this->assertDatabaseHas('admin_notices', ['public_payment_id'=>$p->id, 'title'=>'Refund failed - action required', 'dismissed_at'=>null]);
+            $this->assertDatabaseMissing('public_payment_emails', ['public_payment_id'=>$p->id, 'audience'=>'refund']);
+            app(\App\Services\PublicPaymentService::class)->reconcile($p, $this->provider($p));
+            $this->assertSame('refund_failed', $p->fresh()->status);
+            $this->applyPayment($p, $plan, $client)->assertSessionHasErrors('payment');
+            Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+        }
+    }
+
+    public function test_unconfirmed_or_rejected_request_does_not_reverse_plan(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $posted = $p->fresh()->planPayment;
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(function ($r) use ($p) {
+            if ($r->method() === 'GET') return Http::response(['payment'=>$this->provider($p)]);
+            throw new \Illuminate\Http\Client\ConnectionException('timeout');
+        });
+        $action = app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Requested');
+        $this->assertSame('unknown', $action->status);
+        $this->assertSame('received', $p->fresh()->status);
+        $this->assertFalse($posted->financialTransaction->reversedBy()->exists());
+        Mail::assertNothingSent();
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response(['errors'=>[['code'=>'REFUND_DECLINED']]], 400));
+        app(PublicPaymentActionService::class)->refresh($action);
+        $this->assertSame('failed', $action->fresh()->status);
+        $this->assertSame('received', $p->fresh()->status);
+        $this->assertFalse($posted->financialTransaction->reversedBy()->exists());
+        Mail::assertNothingSent();
+    }
+
+    public function test_pending_reversal_failure_retries_accounting_even_after_refund_lookup_outage(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $posted = $p->fresh()->planPayment;
+        $this->mock(PaymentService::class, fn ($mock) => $mock->shouldReceive('reverse')->once()->andThrow(new \RuntimeException('Accounting unavailable')));
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn ($r) => Http::response($r->method() === 'GET'
+            ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'PENDING')]));
+        $action = app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Requested');
+        $this->assertSame('pending', $action->status);
+        $this->assertSame('refund_pending', $p->fresh()->status);
+        $this->assertNotNull($p->fresh()->plan_reversal_error);
+        $this->app->forgetInstance(PaymentService::class);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response([], 503));
+        app(PublicPaymentActionService::class)->refresh($action);
+        $this->assertSame('unknown', $action->fresh()->status);
+        $this->assertSame('refund_pending', $p->fresh()->status);
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+        $this->assertSame(1, $posted->financialTransaction->reversedBy()->count());
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+        Mail::assertSent(\App\Mail\PublicPaymentMail::class, 1);
+    }
+
+    public function test_existing_pending_refund_is_upgraded_on_next_check_without_resubmission(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $action = $p->actions()->create([
+            'uuid'=>(string)Str::uuid(), 'type'=>'refund', 'user_id'=>$admin->id, 'admin_name'=>$admin->name,
+            'amount'=>$p->amount, 'reason'=>'Old pending refund', 'status'=>'pending', 'provider_refund_id'=>'refund-'.$p->id,
+        ]);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response(['refund'=>$this->refund($p, 'PENDING')]));
+        app(PublicPaymentActionService::class)->refresh($action);
+        app(PublicPaymentActionService::class)->refresh($action->fresh());
+        $this->assertSame('refund_pending', $p->fresh()->status);
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+        $this->assertSame(1, $p->fresh()->planPayment->financialTransaction->reversedBy()->count());
+        Mail::assertSent(\App\Mail\PublicPaymentMail::class, 1);
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
     }
 
     public function test_allocation_requires_admin_login(): void

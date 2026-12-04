@@ -63,36 +63,36 @@ class PublicPaymentAllocationService
         });
     }
 
-    // Square completion is saved first. A failed ledger reversal retries here, never at Square.
+    // Square acceptance is saved first. A failed ledger reversal retries here, never at Square.
     public function reverseRefund(PublicPayment $payment): void
     {
         try {
             DB::transaction(function () use ($payment) {
                 $payment = PublicPayment::lockForUpdate()->findOrFail($payment->id);
-                if ($payment->status !== 'refunded' || !$payment->payment_id || $payment->plan_reversed_at) return;
-                $action = $payment->actions()->where('type', 'refund')->where('status', 'completed')->firstOrFail();
+                if (!in_array($payment->status, ['refund_pending','refund_failed','refunded'], true) || !$payment->payment_id || $payment->plan_reversed_at) return;
+                $action = $payment->actions()->where('type', 'refund')->whereNotNull('provider_refund_id')->firstOrFail();
                 $posted = $payment->planPayment;
                 $transaction = $posted->financialTransaction()->lockForUpdate()->firstOrFail();
                 if (!$transaction->reversedBy()->exists()) {
                     $admin = User::findOrFail($action->user_id);
-                    $this->payments->reverse($posted, $admin, 'Public payment refunded in Square: '.$action->provider_refund_id.'. '.$action->reason);
+                    $this->payments->reverse($posted, $admin, 'Public payment refund accepted by Square: '.$action->provider_refund_id.'. '.$action->reason);
                 }
                 $payment->update(['plan_reversed_at'=>now(), 'plan_reversal_error'=>null]);
                 AdminNotice::firstOrCreate(['public_payment_id'=>$payment->id, 'type'=>'public_payment_plan_reversed'], [
                     'client_id'=>$posted->payer_client_id, 'payment_plan_id'=>$transaction->payment_plan_id,
                     'title'=>'Plan payment reversed after refund',
-                    'message'=>'The public payment refund completed in Square. The linked plan payment of '
-                        .\App\Support\Money::format($payment->base_amount).' has been reversed; the processing fee was also refunded.',
+                    'message'=>'Square accepted the public payment refund request. The linked plan payment of '
+                        .\App\Support\Money::format($payment->base_amount).' has been reversed. The refund request includes any processing fee; final status is tracked separately.',
                 ]);
                 AdminNotice::where('public_payment_id', $payment->id)->where('type', 'public_payment_plan_reversal')
                     ->update(['dismissed_at'=>now()]);
             }, 3);
         } catch (\Throwable $e) {
             report($e);
-            $message = 'Square completed the refund, but the plan reversal needs attention. LandPay will retry the accounting update; do not refund again.';
+            $message = 'Square accepted the refund, but the plan reversal needs attention. LandPay will retry the accounting update; do not refund again.';
             $payment->update(['plan_reversal_error'=>$message]);
             AdminNotice::updateOrCreate(['public_payment_id'=>$payment->id, 'type'=>'public_payment_plan_reversal'],
-                ['title'=>'Refunded payment needs plan reversal', 'message'=>$message.' Reference: '.$payment->uuid, 'dismissed_at'=>null]);
+                ['title'=>'Refund needs plan reversal', 'message'=>$message.' Reference: '.$payment->uuid, 'dismissed_at'=>null]);
         }
     }
 }

@@ -38,12 +38,12 @@
         submitted = true;
         if (form) form.hidden = true;
         $('#payment-result').hidden = false;
-        $('#result-heading').textContent = data.status === 'refunded' ? 'Payment refunded' : data.status === 'canceled' ? 'Authorization canceled' : data.status === 'received' ? 'Payment received' : data.status === 'failed' ? 'Payment unsuccessful' : 'Checking your payment';
+        $('#result-heading').textContent = data.status === 'refund_pending' ? 'Refund in progress' : data.status === 'refund_failed' ? 'Refund needs attention' : data.status === 'refunded' ? 'Payment refunded' : data.status === 'canceled' ? 'Authorization canceled' : data.status === 'received' ? 'Payment received' : data.status === 'failed' ? 'Payment unsuccessful' : 'Checking your payment';
         $('#result-message').textContent = data.message;
         $('#reference').textContent = 'Reference: ' + data.reference;
         summary($('#result-summary'),data);
         $('#new-payment').hidden = false;
-        $('#check-status').hidden = ['received','failed','refunded','canceled'].includes(data.status);
+        $('#check-status').hidden = ['received','failed','refund_pending','refund_failed','refunded','canceled'].includes(data.status);
         tell('');
         $('#result-message').scrollIntoView({block:'nearest'});
     }

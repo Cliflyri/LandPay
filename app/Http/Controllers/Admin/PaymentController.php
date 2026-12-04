@@ -235,7 +235,7 @@ class PaymentController extends Controller
     public function reverse(Request $request, Payment $payment): RedirectResponse
     {
         if ($payment->publicPayment()->exists()) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['payment'=>'Refund this payment from its public payment details. The plan will be reversed when Square confirms the refund.']);
+            throw \Illuminate\Validation\ValidationException::withMessages(['payment'=>'Refund this payment from its public payment details. The plan will be reversed when Square accepts the refund request.']);
         }
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $hadReceipt = $payment->emailDeliveries()->where('template_slug', 'payment-receipt')->where('status', 'sent')->exists();
