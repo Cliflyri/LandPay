@@ -31,7 +31,13 @@
 @endif
 @foreach($payment->actions as $action)
 <div class="border rounded p-3 mt-3">
-<p class="mb-1"><strong>@if($action->type === 'refund' && $action->status === 'pending')Refund accepted &mdash; processing at Square@else{{ucfirst($action->type)}}: {{str($action->status)->replace('_',' ')->title()}}@endif</strong> &mdash; {{\App\Support\Money::format($action->amount)}}</p>
+<p class="mb-1"><strong>
+@if($action->type === 'refund' && $action->status === 'pending')
+Refund accepted &mdash; processing at Square
+@else
+{{ucfirst($action->type)}}: {{str($action->status)->replace('_',' ')->title()}}
+@endif
+</strong> &mdash; {{\App\Support\Money::format($action->amount)}}</p>
 <p class="mb-1">{{$action->result}}</p>
 <p class="mb-1">Requested by {{$action->admin_name}} on {{$action->created_at->format('M j, Y g:i A')}}. Reason: {{$action->reason}}</p>
 @if($action->completed_at)<p class="mb-1">Completed: {{$action->completed_at->format('M j, Y g:i A')}}</p>@endif
