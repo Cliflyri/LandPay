@@ -7,7 +7,9 @@
             @else
                 <strong>{{$notice->title}}</strong>
             @endif
-            @if($notice->type === 'billing_automation_failure')
+            @if($notice->type === 'public_payment_plan_reversed')
+                <p class="mb-0">@include('admin.public-payments.reversal-notice')</p>
+            @elseif($notice->type === 'billing_automation_failure')
                 @include('shared.billing-failure-notice')
             @elseif($notice->type === 'purchase_interest' && $notice->client && $notice->paymentPlan)
                 <p class="mb-0"><a href="{{ route('admin.clients.show', $notice->client) }}">{{ $notice->client->organization_name ?: trim($notice->client->first_name.' '.$notice->client->last_name) }}</a> would like information on another purchase.</p>

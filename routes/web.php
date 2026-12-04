@@ -124,6 +124,8 @@ Route::prefix('portal')->name('portal.')->middleware(['auth:client', 'portal.ena
 
 Route::prefix('admin')->name('admin.')->middleware('auth:web')->group(function (): void {
     Route::put('settings/public-payments', [\App\Http\Controllers\Admin\PublicPaymentController::class,'settings'])->name('public-payments.settings');
+    Route::get('public-payments/{publicPayment}/apply', [\App\Http\Controllers\Admin\PublicPaymentAllocationController::class,'create'])->name('public-payments.apply.create');
+    Route::post('public-payments/{publicPayment}/apply', [\App\Http\Controllers\Admin\PublicPaymentAllocationController::class,'store'])->name('public-payments.apply.store');
     Route::get('public-payments', [\App\Http\Controllers\Admin\PublicPaymentController::class,'index'])->name('public-payments.index');
     Route::get('public-payments/{publicPayment}', [\App\Http\Controllers\Admin\PublicPaymentController::class,'show'])->name('public-payments.show');
     Route::post('public-payments/{publicPayment}/actions/{action}', [\App\Http\Controllers\Admin\PublicPaymentController::class,'action'])->whereIn('action',['cancel','refund'])->middleware('throttle:5,1')->name('public-payments.action');

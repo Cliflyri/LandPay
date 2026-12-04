@@ -48,7 +48,7 @@ class PublicPaymentController extends Controller
             $actionWarning = 'Square status is unavailable. Cancel and refund actions are hidden until it can be verified.';
         }
         return view('admin.public-payments.show',[
-            'payment'=>$publicPayment->load('emails','actions'), 'availableAction'=>$availableAction,
+            'payment'=>$publicPayment->load('emails','actions','planPayment.financialTransaction.paymentPlan','appliedBy'), 'availableAction'=>$availableAction,
             'squareStatus'=>$squareStatus, 'actionWarning'=>$actionWarning,
         ]);
     }

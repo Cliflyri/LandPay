@@ -1,0 +1,247 @@
+<?php
+namespace Tests\Feature\Payments;
+
+use App\Enums\PaymentAllocationType;
+use App\Models\{Client, Payment, PaymentPlan, PaymentPlanBillingTerm, PublicPayment, PublicPaymentAction, User};
+use App\Services\{ContractOpeningService, FinancialBalanceService, MonthlyInvoiceService, PaymentPlanMembershipService, PaymentService, PublicPaymentActionService, PublicPaymentAllocationService};
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\{Http, Mail};
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class PublicPaymentAllocationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function setupPayment(): array
+    {
+        $this->travelTo(now()->setDate(2026, 12, 3));
+        Http::preventStrayRequests();
+        Mail::fake();
+        // Payment predates both the client record and the plan's effective start.
+        $public = PublicPayment::create([
+            'uuid'=>(string)Str::uuid(), 'payer_name'=>'New client', 'payer_email'=>'new@example.com', 'purpose'=>'Deposit',
+            'base_amount'=>10000, 'processing_fee_amount'=>320, 'amount'=>10320, 'card_type'=>'CREDIT', 'fee_rules'=>[],
+            'environment'=>'sandbox', 'location_id'=>'LOCATION', 'status'=>'received',
+            'provider_payment_id'=>'square-'.Str::uuid(), 'received_at'=>'2026-07-01 12:00:00',
+        ]);
+        [$user, $plan, $invoice] = $this->activePlanWithInvoice();
+        $client = $plan->memberships()->firstOrFail()->client;
+        $this->actingAs($user);
+        Http::fake(fn () => Http::response(['payment'=>$this->provider($public)]));
+        return [$public, $user, $plan, $client, $invoice];
+    }
+
+    private function provider(PublicPayment $p): array
+    {
+        return ['id'=>$p->provider_payment_id, 'reference_id'=>$p->uuid, 'location_id'=>$p->location_id,
+            'amount_money'=>['amount'=>$p->amount, 'currency'=>'USD'], 'status'=>'COMPLETED', 'source_type'=>'CARD'];
+    }
+
+    private function applyPayment(PublicPayment $p, PaymentPlan $plan, Client $client, array $extra = [])
+    {
+        return $this->post(route('admin.public-payments.apply.store', $p),
+            array_replace(['plan'=>$plan->id, 'client_id'=>$client->id, 'overpayment_disposition'=>'principal', 'confirm'=>'1'], $extra));
+    }
+
+    private function refund(PublicPayment $p, string $status): array
+    {
+        return ['id'=>'refund-1', 'payment_id'=>$p->provider_payment_id, 'location_id'=>$p->location_id,
+            'amount_money'=>['amount'=>$p->amount, 'currency'=>'USD'], 'status'=>$status];
+    }
+
+    public function test_retroactive_allocation_uses_existing_search_and_posts_base_and_fee_once_without_notifications(): void
+    {
+        [$p, $admin, $plan, $client, $invoice] = $this->setupPayment();
+        $balance = app(FinancialBalanceService::class)->invoiceBalance($invoice);
+        $this->get(route('admin.public-payments.apply.create', $p))->assertOk()
+            ->assertSee('Apply public payment to a plan')->assertSee($client->email)->assertSee($plan->plan_number);
+        $this->get(route('admin.public-payments.apply.create', [$p, 'plan'=>$plan->id, 'client_id'=>$client->id]))
+            ->assertOk()->assertSee('Allocation preview')->assertSee('$100.00')->assertSee('$3.20');
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors()->assertSessionHas('success');
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $posted = $p->fresh()->planPayment;
+        $this->assertSame(10320, $posted->gross_amount);
+        $this->assertSame(320, (int)$posted->allocations->where('allocation_type', PaymentAllocationType::ProcessingFee)->sum('amount'));
+        $this->assertSame('2026-07-01', $posted->received_date->toDateString());
+        $this->assertSame($balance - 10000, app(FinancialBalanceService::class)->invoiceBalance($invoice));
+        $this->assertSame($admin->id, $p->fresh()->applied_by_user_id);
+        $this->assertNotNull($p->fresh()->applied_at);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('public_payment_emails', 0);
+        $this->assertDatabaseCount('admin_notices', 0);
+        Mail::assertNothingSent();
+        Http::assertSentCount(1);
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+        $this->get(route('admin.public-payments.show', $p))->assertOk()->assertSee('Applied to plan');
+        $this->get(route('admin.payments.show', $posted))->assertOk()
+            ->assertSee('View public payment / refund')->assertDontSee('Edit payment details')->assertDontSee('Cancellation reason');
+    }
+
+    public function test_confirmation_membership_status_and_second_plan_are_enforced(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $this->applyPayment($p, $plan, $client, ['confirm'=>null])->assertSessionHasErrors('confirm');
+        $this->applyPayment($p, $plan, $client, ['client_id'=>999999])->assertSessionHasErrors('plan');
+        $plan->update(['status'=>'draft']);
+        $this->applyPayment($p, $plan, $client)->assertSessionHasErrors('plan');
+        $plan->update(['status'=>'active']);
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $this->applyPayment($p, $plan, $client, ['plan'=>999999])->assertSessionHasErrors('payment');
+        $this->assertDatabaseCount('payments', 1);
+    }
+
+    public function test_unreceived_and_refunding_payments_cannot_be_applied(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        foreach (['processing', 'review_required', 'failed', 'canceled', 'refunded'] as $status) {
+            $p->update(['status'=>$status]);
+            $this->applyPayment($p, $plan, $client)->assertSessionHasErrors('payment');
+        }
+        $p->update(['status'=>'received']);
+        $action = $p->actions()->create(['uuid'=>(string)Str::uuid(), 'type'=>'refund', 'user_id'=>$admin->id,
+            'admin_name'=>$admin->name, 'amount'=>$p->amount, 'reason'=>'Test', 'status'=>'pending']);
+        foreach (['pending', 'unknown', 'processing', 'completed'] as $status) {
+            $action->update(['status'=>$status]);
+            $this->applyPayment($p, $plan, $client)->assertSessionHasErrors('payment');
+        }
+        $this->assertDatabaseCount('payments', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_square_outage_and_external_refund_block_allocation_without_any_charge(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        foreach ([null, ['status'=>'APPROVED'], ['refund_ids'=>['external']], ['amount_money'=>['amount'=>1, 'currency'=>'USD']]] as $changes) {
+            Http::swap(new \Illuminate\Http\Client\Factory());
+            Http::fake(fn () => $changes === null ? Http::response([], 503)
+                : Http::response(['payment'=>array_replace($this->provider($p), $changes)]));
+            $this->applyPayment($p, $plan, $client)->assertSessionHasErrors('payment');
+            Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+        }
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_future_credit_option_and_manual_edit_or_reversal_protection(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $p->update(['base_amount'=>100000, 'amount'=>100320]);
+        $this->applyPayment($p, $plan, $client, ['overpayment_disposition'=>'next_invoice_credit'])->assertSessionHasNoErrors();
+        $posted = $p->fresh()->planPayment;
+        $this->assertSame(47500, (int)$posted->allocations->where('allocation_type', PaymentAllocationType::ClientCredit)->sum('amount'));
+        $this->post(route('admin.payments.reverse', $posted), ['reason'=>'Bypass'])->assertSessionHasErrors('payment');
+        $this->put(route('admin.payments.update', $posted), ['payment_method'=>'cash'])->assertSessionHasErrors('payment');
+        $this->assertFalse($posted->financialTransaction->reversedBy()->exists());
+        $this->assertSame('card', $posted->fresh()->payment_method->value);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn ($r) => Http::response($r->method() === 'GET'
+            ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'COMPLETED')]));
+        app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Refund credit');
+        $this->assertSame(0, app(FinancialBalanceService::class)->clientCredit($plan));
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+    }
+
+    public function test_pending_refund_keeps_plan_posted_and_completed_refund_reverses_exactly_once(): void
+    {
+        [$p, $admin, $plan, $client, $invoice] = $this->setupPayment();
+        $balances = app(FinancialBalanceService::class);
+        $before = [$balances->invoiceBalance($invoice), $balances->contractBalance($plan)];
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $posted = $p->fresh()->planPayment;
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn ($r) => Http::response($r->method() === 'GET'
+            ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'PENDING')]));
+        $action = app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Requested');
+        $this->assertSame('pending', $action->status);
+        $this->assertDatabaseMissing('admin_notices', ['type'=>'public_payment_plan_reversed']);
+        $this->assertFalse($posted->financialTransaction->reversedBy()->exists());
+        $this->assertNull($p->fresh()->plan_reversed_at);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => Http::response(['refund'=>$this->refund($p, 'COMPLETED')]));
+        app(PublicPaymentActionService::class)->refresh($action);
+        app(PublicPaymentActionService::class)->refresh($action->fresh());
+        $this->assertSame('refunded', $p->fresh()->status);
+        $this->applyPayment($p, $plan, $client)->assertSessionHasErrors('payment');
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+        $this->assertSame(1, $posted->financialTransaction->reversedBy()->count());
+        $this->assertSame($before, [$balances->invoiceBalance($invoice), $balances->contractBalance($plan)]);
+        $notice = \App\Models\AdminNotice::where('type', 'public_payment_plan_reversed')->sole();
+        $this->assertSame($client->id, $notice->client_id);
+        $this->assertSame($plan->id, $notice->payment_plan_id);
+        foreach (['open', 'all'] as $view) {
+            $this->get(route('admin.notices.index', ['view'=>$view]))->assertOk()
+                ->assertSee(route('admin.clients.show', $client), false)
+                ->assertSee(route('admin.plans.show', $plan), false)
+                ->assertSee(route('admin.payments.show', $posted), false)
+                ->assertSee(route('admin.public-payments.show', $p), false);
+        }
+        Http::assertSentCount(1);
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_failed_ledger_reversal_preserves_completed_refund_and_retries_without_square_request(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $this->applyPayment($p, $plan, $client)->assertSessionHasNoErrors();
+        $posted = $p->fresh()->planPayment;
+        $this->mock(PaymentService::class, fn ($mock) => $mock->shouldReceive('reverse')->once()->andThrow(new \RuntimeException('Accounting unavailable')));
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn ($r) => Http::response($r->method() === 'GET'
+            ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'COMPLETED')]));
+        $action = app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Requested');
+        $this->assertSame('completed', $action->status);
+        $this->assertSame('refunded', $p->fresh()->status);
+        $this->assertNotNull($p->fresh()->plan_reversal_error);
+        $this->assertFalse($posted->financialTransaction->reversedBy()->exists());
+        $this->assertDatabaseHas('admin_notices', ['public_payment_id'=>$p->id, 'type'=>'public_payment_plan_reversal', 'dismissed_at'=>null]);
+        $this->app->forgetInstance(PaymentService::class);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn () => throw new \RuntimeException('No Square request expected'));
+        $this->artisan('public-payments:process')->assertSuccessful();
+        $this->artisan('public-payments:process')->assertSuccessful();
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+        $this->assertNull($p->fresh()->plan_reversal_error);
+        $this->assertSame(1, \App\Models\AdminNotice::where('type', 'public_payment_plan_reversed')->count());
+        $this->assertNotNull(\App\Models\AdminNotice::where('type', 'public_payment_plan_reversal')->sole()->dismissed_at);
+        $this->assertSame(1, $posted->financialTransaction->reversedBy()->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_allocation_requires_admin_login(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        auth()->logout();
+        $this->get(route('admin.public-payments.apply.create', $p))->assertRedirect('/admin/login');
+        $this->applyPayment($p, $plan, $client)->assertRedirect('/admin/login');
+        $this->assertDatabaseCount('payments', 0);
+        Http::assertNothingSent();
+    }
+
+    private function activePlanWithInvoice(): array
+    {
+        $user = User::factory()->create();
+        $plan = PaymentPlan::query()->create([
+            'plan_number' => 'LP-'.uniqid(), 'title' => 'Test parcel', 'original_purchase_balance' => 1,
+            'customary_monthly_payment' => 50_000, 'monthly_due_day' => 3, 'first_due_date' => '2026-08-08',
+            'plan_start_date' => '2026-07-26', 'status' => 'draft', 'created_by_user_id' => $user->id, 'updated_by_user_id' => $user->id,
+        ]);
+        app(ContractOpeningService::class)->open($plan, $user, 2_000_000, 50_000, 0, '2026-07-26');
+        $plan->update(['status' => 'active', 'activated_at' => now()]);
+        $client = Client::query()->create([
+            'client_type' => 'individual', 'first_name' => 'Receipt', 'last_name' => 'Recipient', 'email' => 'payer@example.com',
+            'country_code' => 'US', 'created_by_user_id' => $user->id, 'updated_by_user_id' => $user->id,
+        ]);
+        app(PaymentPlanMembershipService::class)->add($plan, $client, $user, 'primary', '2026-07-26', contactRiskAcknowledgmentMethod: 'admin_contract_acceptance');
+        $terms = PaymentPlanBillingTerm::query()->create([
+            'payment_plan_id' => $plan->id, 'frequency' => 'monthly', 'invoice_day' => 3, 'due_days_after_issue' => 5,
+            'grace_days' => 0, 'scheduled_payment_amount' => 50_000, 'monthly_service_fee' => 2_500,
+            'stage_one_enabled' => true, 'stage_one_fee_type' => 'fixed', 'stage_one_fixed_amount' => 2_500,
+            'stage_one_minimum_amount' => 0, 'stage_one_days_late' => 1, 'stage_two_enabled' => false,
+            'default_eligibility_days' => 60, 'effective_from' => '2026-07-26', 'created_by_user_id' => $user->id,
+        ]);
+        $invoice = app(MonthlyInvoiceService::class)->issue($plan, $terms, $user, 'INV-'.uniqid(), '2026-08-01', '2026-08-31', '2026-08-03');
+
+        return [$user, $plan->fresh(), $invoice];
+    }
+}

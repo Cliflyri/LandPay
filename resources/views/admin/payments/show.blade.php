@@ -55,7 +55,7 @@
                 @endif
             </dl>
 
-            @if(!$reversal && !in_array($payment->clientPaymentIntent?->provider, ['square', 'stripe'], true))
+            @if(!$reversal && !$payment->publicPayment && !in_array($payment->clientPaymentIntent?->provider, ['square', 'stripe'], true))
                 <details class="mb-4" @if($errors->any()) open @endif>
                     <summary class="text-primary">Edit payment details</summary>
                     <form method="post" action="{{ route('admin.payments.update', $payment) }}" class="mt-3">
@@ -114,7 +114,13 @@
             </section>
         @endif
 
-        @unless($reversal)
+        @if($payment->publicPayment)
+            <div class="alert alert-info mt-4">Applied from a public payment.
+                <a href="{{ route('admin.public-payments.show', $payment->publicPayment) }}">View public payment / refund</a>.
+                Refunds reverse this plan payment after Square confirms completion.
+            </div>
+        @endif
+        @unless($reversal || $payment->publicPayment)
             <form class="border border-danger-subtle rounded p-3 mt-4"
                   method="post"
                   action="{{ route('admin.payments.reverse',$payment) }}"

@@ -29,7 +29,7 @@
 @php
     $category = match($notice->type) {
         'invoice_first_viewed','billing_automation_failure' => 'Invoice',
-        'public_payment_received','public_payment_review','online_payment_received','provider_payment_exception','square_payment_anomaly','client_payment_announced' => 'Payment',
+        'public_payment_plan_reversed','public_payment_plan_reversal','public_payment_refund_completed','public_payment_received','public_payment_review','online_payment_received','provider_payment_exception','square_payment_anomaly','client_payment_announced' => 'Payment',
         'secure_message_reply' => 'Secure message',
         'shared_document_uploaded' => 'Document',
         'improvement_updated' => 'Improvement',
@@ -58,7 +58,7 @@
 <tr>
 <td class="text-nowrap">{{$notice->created_at->format('M j, Y g:i A')}}</td>
 <td class="text-nowrap"><span class="notice-ledger-category">{{$category}}</span></td>
-<td class="notice-ledger-summary" title="{{$notice->message}}">@if($url)<a href="{{$url}}">{{$notice->title}}</a>@else{{$notice->title}}@endif <span class="text-muted"> {{str($notice->message)->limit(90)}}</span></td>
+<td class="notice-ledger-summary" title="{{$notice->message}}">@if($notice->type === 'public_payment_plan_reversed')@include('admin.public-payments.reversal-notice')@else @if($url)<a href="{{$url}}">{{$notice->title}}</a>@else{{$notice->title}}@endif <span class="text-muted"> {{str($notice->message)->limit(90)}}</span>@endif</td>
 <td class="text-nowrap">@if($notice->client)<a href="{{route('admin.clients.show',$notice->client)}}">{{$clientName}}</a>@else@endif</td>
 <td class="text-nowrap">@if($notice->dismissed_at)Dismissed {{$notice->dismissed_at->format('M j, Y g:i A')}}@if($notice->dismissedBy) by {{$notice->dismissedBy->name}}@endif @else<strong>Open</strong>@endif</td>
 </tr>

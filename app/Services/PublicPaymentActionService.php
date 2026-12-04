@@ -132,7 +132,7 @@ class PublicPaymentActionService
     }
     private function finish(PublicPaymentAction $action, string $status, string $message): PublicPaymentAction
     {
-        return DB::transaction(function () use ($action,$status,$message) {
+        $result = DB::transaction(function () use ($action,$status,$message) {
             $locked = PublicPaymentAction::lockForUpdate()->findOrFail($action->id);
             if ($locked->status === 'completed') return $locked;
             $locked->update(['status'=>$status,'result'=>Str::limit($message,250),'completed_at'=>$status === 'completed' ? now() : null]);
@@ -153,5 +153,9 @@ class PublicPaymentActionService
             }
             return $locked;
         },3);
+        if ($result->type === 'refund' && $result->status === 'completed') {
+            app(PublicPaymentAllocationService::class)->reverseRefund($result->payment);
+        }
+        return $result;
     }
 }

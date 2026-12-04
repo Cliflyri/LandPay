@@ -190,7 +190,7 @@ class PaymentController extends Controller
             if (\App\Models\FinancialTransaction::query()->where('reversal_of_transaction_id', $transaction->id)->exists()) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['payment' => 'Canceled payments cannot be edited.']);
             }
-            if (in_array($locked->clientPaymentIntent?->provider, ['square', 'stripe'], true)) {
+            if ($locked->publicPayment()->exists() || in_array($locked->clientPaymentIntent?->provider, ['square', 'stripe'], true)) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['payment' => 'Processor-recorded payment details cannot be edited.']);
             }
             $before = ['payment_method' => $locked->payment_method->value, 'external_reference' => $locked->external_reference];
@@ -210,7 +210,7 @@ class PaymentController extends Controller
 
     public function show(Payment $payment): View
     {
-        $payment->load(['financialTransaction.paymentPlan.memberships.client', 'financialTransaction.effects', 'allocations.invoice.items', 'allocations.invoiceItem', 'payer', 'emailDeliveries', 'clientPaymentIntent']);
+        $payment->load(['financialTransaction.paymentPlan.memberships.client', 'financialTransaction.effects', 'allocations.invoice.items', 'allocations.invoiceItem', 'payer', 'emailDeliveries', 'clientPaymentIntent', 'publicPayment']);
         $reversal = $payment->financialTransaction->reversedBy()->first();
 
         $invoiceDetails = [];
@@ -234,6 +234,9 @@ class PaymentController extends Controller
 
     public function reverse(Request $request, Payment $payment): RedirectResponse
     {
+        if ($payment->publicPayment()->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['payment'=>'Refund this payment from its public payment details. The plan will be reversed when Square confirms the refund.']);
+        }
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $hadReceipt = $payment->emailDeliveries()->where('template_slug', 'payment-receipt')->where('status', 'sent')->exists();
         $this->payments->reverse($payment, $request->user(), $data['reason']);

@@ -10,6 +10,21 @@
 <p>Payment: {{\App\Support\Money::format($payment->base_amount)}}<br>Processing fee: {{\App\Support\Money::format($payment->processing_fee_amount)}}<br><strong>Total: {{\App\Support\Money::format($payment->amount)}}</strong></p>
 <p>Reference: {{$payment->uuid}}<br>Square payment: {{$payment->provider_payment_id ?: 'Not yet confirmed'}}<br>Environment: {{$payment->environment}}</p>
 @if($payment->status!=='received')<form method="post" action="{{route('admin.public-payments.check',$payment)}}">@csrf<button class="btn btn-outline-brand">Check Square status</button></form><p class="form-text">This checks an existing payment. It never starts another charge. If Square has no payment ID here, verify the reference in Square before resolving the payment.</p>@endif
+<div class="mt-4 mb-4">
+@if($payment->planPayment)
+    @php($linkedPlan = $payment->planPayment->financialTransaction->paymentPlan)
+    <h3>Applied to plan</h3>
+    <p><a href="{{ route('admin.plans.show', $linkedPlan) }}">{{ $linkedPlan->plan_number }} &mdash; {{ $linkedPlan->title }}</a><br>
+    Applied {{ $payment->applied_at?->format('M j, Y g:i A') }} by {{ $payment->appliedBy?->name ?? 'Former administrator' }}.
+    <a href="{{ route('admin.payments.show', $payment->planPayment) }}">View plan payment</a></p>
+    @if($payment->plan_reversed_at)<p>Plan payment reversed after the completed refund.</p>
+    @elseif($payment->status === 'refunded')<div class="alert alert-warning">{{ $payment->plan_reversal_error ?: 'Refund completed. The plan reversal is pending.' }}</div>
+    @endif
+@elseif($payment->status === 'received' && $payment->received_at && !$payment->actions->contains(fn ($action) => $action->type === 'refund' && $action->status !== 'failed'))
+    <a class="btn btn-outline-brand" href="{{ route('admin.public-payments.apply.create', $payment) }}">Apply to client plan</a>
+    <p class="form-text">You can create the client and plan first, then return here to apply this payment.</p>
+@endif
+</div>
 @include('admin.public-payments.actions')
 <h3 class="mt-4">Email delivery</h3>
 @forelse($payment->emails as $email)<p>{{$email->audience}}: {{$email->recipient}} &mdash; {{$email->status}}</p>

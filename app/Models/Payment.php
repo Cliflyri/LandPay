@@ -55,6 +55,11 @@ class Payment extends Model
         return $this->hasMany(EmailDelivery::class);
     }
 
+    public function publicPayment(): HasOne
+    {
+        return $this->hasOne(PublicPayment::class);
+    }
+
     public function clientPaymentIntent(): HasOne
     {
         return $this->hasOne(ClientPaymentIntent::class);
