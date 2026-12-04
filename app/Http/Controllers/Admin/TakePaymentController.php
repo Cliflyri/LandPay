@@ -78,6 +78,7 @@ class TakePaymentController extends Controller
             'client_id' => ['required', 'integer', Rule::in([$attempt['client_id']])],
             'payment_plan_id' => ['required', 'integer'], 'invoice_id' => ['nullable', 'integer'],
             'amount' => ['required', 'decimal:0,2', 'gt:0'],
+            'waive_processing_fee' => ['sometimes', 'boolean'],
             'overpayment_disposition' => ['nullable', Rule::in(['principal', 'next_invoice_credit'])],
             'square_source_id' => ['required', 'string', 'max:255'],
             'square_card_type' => ['required', Rule::in(['CREDIT', 'DEBIT', 'PREPAID', 'UNKNOWN'])],
@@ -91,7 +92,7 @@ class TakePaymentController extends Controller
         }
         $base = Money::toCents($data['amount']);
         $this->payments->preview($plan, $base, 'regular', $data['overpayment_disposition'] ?? null, invoiceId: $invoiceId);
-        $fee = $this->fees->calculate($base, $data['square_card_type']);
+        $fee = $request->boolean('waive_processing_fee') ? 0 : $this->fees->calculate($base, $data['square_card_type']);
         $intent = DB::transaction(function () use ($request, $client, $plan, $invoiceId, $base, $fee, $data) {
             $intent = ClientPaymentIntent::create([
                 'payment_plan_id' => $plan->id, 'invoice_id' => $invoiceId, 'client_id' => $client->id,
@@ -103,7 +104,7 @@ class TakePaymentController extends Controller
             AuditLog::create([
                 'actor_type' => 'administrator', 'actor_user_id' => $request->user()->id,
                 'event' => 'payment.admin_phone_initiated', 'auditable_type' => ClientPaymentIntent::class, 'auditable_id' => $intent->id,
-                'after_values' => ['client_id' => $client->id, 'payment_plan_id' => $plan->id, 'invoice_id' => $invoiceId, 'amount' => $base + $fee],
+                'after_values' => ['client_id' => $client->id, 'payment_plan_id' => $plan->id, 'invoice_id' => $invoiceId, 'amount' => $base + $fee, 'processing_fee_waived' => $request->boolean('waive_processing_fee')],
             ]);
             return $intent;
         });

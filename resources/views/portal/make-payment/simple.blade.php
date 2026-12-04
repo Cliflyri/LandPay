@@ -223,7 +223,14 @@
             </div>
         </div>
 
-        <input type='hidden' name='square_source_id' id='square-source-id'>
+        @if($adminPayment ?? false)
+            <div class="form-check form-switch mt-3">
+                <input class="form-check-input" type="checkbox" id="waive-processing-fee" name="waive_processing_fee" value="1" @checked(old('waive_processing_fee'))>
+                <label class="form-check-label" for="waive-processing-fee">Waive processing fee</label>
+            </div>
+        @endif
+
+        <input type='hidden' name='square_source_id'  id='square-source-id'>
         <input type='hidden' name='square_card_type' id='square-card-type'>
 
         <div class='border rounded-3 p-3 mt-3' id='square-payment-summary' hidden>
@@ -790,7 +797,10 @@
             await squareCard?.focus('cardNumber');
         });
 
+    document.getElementById('waive-processing-fee')?.addEventListener('change', resetSquare);
+
     function squareFee(base, type) {
+        if (document.getElementById('waive-processing-fee')?.checked) return 0;
 
         if (!squareConfig.enabled || type !== 'CREDIT') return 0;
 

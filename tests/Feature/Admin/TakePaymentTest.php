@@ -152,6 +152,24 @@ class TakePaymentTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_admin_can_waive_processing_fee_for_one_payment(): void
+    {
+        [$admin, $client, $plan, $invoice] = $this->records();
+        $data = $this->checkout($admin, $client, $plan, $invoice);
+        $data['waive_processing_fee'] = '1';
+        $this->post(route('admin.take-payment.store'), $data)->assertSessionHasNoErrors();
+        $intent = ClientPaymentIntent::query()->sole();
+        $this->assertSame('received', $intent->status);
+        $this->assertSame(0, $intent->processing_fee_amount);
+        $this->assertSame(10000, $intent->amount);
+        $this->assertSame(10000, $intent->payment->gross_amount);
+        $this->assertSame(2000, app(FinancialBalanceService::class)->invoiceBalance($invoice));
+        $this->assertTrue(AuditLog::where('event', 'payment.admin_phone_initiated')->sole()->after_values['processing_fee_waived']);
+        Http::assertSent(fn ($request) => $request['amount_money']['amount'] === 10000);
+        $this->post(route('admin.take-payment.store'), $data)->assertRedirect(route('admin.take-payment.show', $intent));
+        Http::assertSentCount(1);
+    }
+
     private function checkout($admin, $client, $plan, $invoice): array
     {
         $view = $this->actingAs($admin, 'web')->get(route('admin.take-payment.create', ['client_id' => $client->id, 'plan' => $plan->id]))->assertOk();

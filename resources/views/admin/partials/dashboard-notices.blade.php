@@ -9,6 +9,9 @@
             @endif
             @if($notice->type === 'public_payment_plan_reversed')
                 <p class="mb-0">@include('admin.public-payments.reversal-notice')</p>
+            @elseif($notice->type === 'portal_invitation_accepted' && $notice->client)
+                @php($invitationParts = explode(' - ', $notice->message, 2))
+                <p class="mb-0"><a href="{{ route('admin.clients.show', $notice->client) }}">{{ $invitationParts[0] }}</a>@if(isset($invitationParts[1])) - {{ $invitationParts[1] }}@endif</p>
             @elseif($notice->type === 'billing_automation_failure')
                 @include('shared.billing-failure-notice')
             @elseif($notice->type === 'purchase_interest' && $notice->client && $notice->paymentPlan)
