@@ -1,7 +1,7 @@
 <section class="mt-4 pt-3 border-top">
 <h3>Payment actions</h3>
 @if($actionWarning)<p class="alert alert-warning">{{$actionWarning}}</p>
-@elseif($squareStatus)<p>Current Square status: <strong>{{$squareStatus}}</strong></p>
+@elseif($squareStatus)<p>Original charge: <strong>{{str($squareStatus)->replace('_',' ')->title()}}</strong></p>
 @else<p>No Square payment ID is saved. An automatic action is unavailable.</p>@endif
 @if($availableAction)
 @php($isRefund = $availableAction === 'refund')
@@ -31,7 +31,7 @@
 @endif
 @foreach($payment->actions as $action)
 <div class="border rounded p-3 mt-3">
-<p class="mb-1"><strong>{{ucfirst($action->type)}}: {{str($action->status)->replace('_',' ')->title()}}</strong> &mdash; {{\App\Support\Money::format($action->amount)}}</p>
+<p class="mb-1"><strong>@if($action->type === 'refund' && $action->status === 'pending')Refund accepted &mdash; processing at Square@else{{ucfirst($action->type)}}: {{str($action->status)->replace('_',' ')->title()}}@endif</strong> &mdash; {{\App\Support\Money::format($action->amount)}}</p>
 <p class="mb-1">{{$action->result}}</p>
 <p class="mb-1">Requested by {{$action->admin_name}} on {{$action->created_at->format('M j, Y g:i A')}}. Reason: {{$action->reason}}</p>
 @if($action->completed_at)<p class="mb-1">Completed: {{$action->completed_at->format('M j, Y g:i A')}}</p>@endif
