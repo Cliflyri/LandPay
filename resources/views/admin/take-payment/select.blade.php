@@ -4,7 +4,7 @@
 @section('content')
 @php $clientOptions = $clients->map(fn ($client) => ['id'=>$client->id,'name'=>$client->organization_name ?: trim($client->first_name.' '.$client->last_name),'email'=>$client->email,'plans'=>$client->memberships->filter(fn ($m) => $m->effective_to === null && $m->effective_from->lte(today()) && $m->paymentPlan && in_array($m->paymentPlan->status,['active','paused'],true))->map(fn ($m) => ['id'=>$m->payment_plan_id,'number'=>$m->paymentPlan->plan_number,'title'=>$m->paymentPlan->title])->values()])->values(); @endphp
 <section class="admin-section"><div class="container-fluid dashboard-container">
-<div class="admin-heading"><span class="eyebrow eyebrow-dark">Admin Actions</span><h1>{{ $heading ?? 'Charge Customer' }}</h1><p>{{ $intro ?? 'Find a client by name, email, or plan number, then continue to secure card entry.' }}</p>@isset($backUrl)<a href="{{ $backUrl }}">Back to public payment</a>@endisset</div>
+<div class="admin-heading"><span class="eyebrow eyebrow-dark">Admin Actions</span><div class="d-flex flex-wrap align-items-baseline gap-3"><h1>{{ $heading ?? 'Charge Customer' }}</h1>@unless(isset($selectionUrl))<a class="small" href="{{ route('admin.public-payments.index') }}">View Public Payments</a>@endunless</div><p>{{ $intro ?? 'Find a client by name, email, or plan number, then continue to secure card entry.' }}</p>@isset($backUrl)<a href="{{ $backUrl }}">Back to public payment</a>@endisset</div>
 <div class="admin-next-card mt-4">
 <label class="form-label" for="payment-client-search">Client or plan</label>
 <input id="payment-client-search" class="form-control" type="search" autocomplete="off" placeholder="Start typing a name, email, or plan number">
