@@ -10,7 +10,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 5 9.5 3h5L16 5h4a1 1 0 0 1 1 1v13H3V6a1 1 0 0 1 1-1Z"/><circle cx="12" cy="12" r="4"/></svg>
             Take photo
         </button>
-        <textarea rows="2" class="form-control form-control-sm" style="border-style:dashed;resize:none" data-photo-paste aria-label="Drop or paste photos" aria-describedby="{{$pickerId}}-help {{$pickerId}}-paste-help" placeholder="Drop photos here, or click here and press Ctrl+V / Command+V to paste."></textarea>
+        <textarea rows="2" class="form-control form-control-sm photo-paste-zone" data-photo-paste aria-label="Drop or paste photos" aria-describedby="{{$pickerId}}-help {{$pickerId}}-paste-help" placeholder="Drop photos here, or click here and press Ctrl+V / Command+V to paste."></textarea>
     </div>
     <small class="text-muted d-none mt-1" data-photo-paste-help id="{{$pickerId}}-paste-help" role="status"></small>
     <input data-photo-camera type="file" accept="image/*" capture="environment" hidden aria-label="Take photo">
@@ -19,6 +19,28 @@
     <div class="d-flex flex-wrap gap-2 mt-2" data-photo-previews aria-live="polite"></div>
 </div>
 @once
+@push('styles')
+<style>
+.form-control.photo-paste-zone {
+    min-height: 100px;
+    padding: 1rem;
+    border: 2px dashed #92afa0;
+    border-radius: .75rem;
+    background-color: #f5f9f6;
+    color: #173f40;
+    resize: none;
+    transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.form-control.photo-paste-zone::placeholder { color: #49675a; opacity: 1; }
+.form-control.photo-paste-zone:focus,
+.form-control.photo-paste-zone.is-dragging {
+    border-color: #356b4b;
+    background-color: #eaf4e9;
+    box-shadow: 0 0 0 3px rgba(72, 133, 83, .22);
+    outline: none;
+}
+</style>
+@endpush
 @push('scripts')
 <script src="{{asset('assets/js/improvement-photo-picker.js')}}?v={{filemtime(public_path('assets/js/improvement-photo-picker.js'))}}" defer></script>
 @endpush

@@ -92,12 +92,12 @@
         let dragDepth = 0;
         const clearDrag = () => {
             dragDepth = 0;
-            pasteButton.classList.remove('border-primary', 'bg-light');
+            pasteButton.classList.remove('is-dragging');
         };
         picker.addEventListener('dragenter', event => {
             event.preventDefault();
             dragDepth++;
-            pasteButton.classList.add('border-primary', 'bg-light');
+            pasteButton.classList.add('is-dragging');
         });
         picker.addEventListener('dragover', event => {
             event.preventDefault();
