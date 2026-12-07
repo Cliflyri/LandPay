@@ -10,9 +10,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 5 9.5 3h5L16 5h4a1 1 0 0 1 1 1v13H3V6a1 1 0 0 1 1-1Z"/><circle cx="12" cy="12" r="4"/></svg>
             Take photo
         </button>
-        <div role="textbox" tabindex="0" contenteditable="true" spellcheck="false" class="btn btn-sm btn-outline-brand d-inline-flex align-items-center justify-content-center" style="width:36px;height:36px;padding:0;overflow:hidden;caret-color:transparent" data-photo-paste aria-label="Paste photo from clipboard" aria-describedby="{{$pickerId}}-paste-help" title="Paste photo: click, or focus and press Ctrl+V / Command+V">
-            <svg contenteditable="false" style="pointer-events:none" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M8 17l3-3 2 2 3-4"/></svg>
-        </div>
+        <textarea rows="2" class="form-control form-control-sm" style="border-style:dashed;resize:none" data-photo-paste aria-label="Drop or paste photos" aria-describedby="{{$pickerId}}-help {{$pickerId}}-paste-help" placeholder="Drop photos here, or click here and press Ctrl+V / Command+V to paste."></textarea>
     </div>
     <small class="text-muted d-none mt-1" data-photo-paste-help id="{{$pickerId}}-paste-help" role="status"></small>
     <input data-photo-camera type="file" accept="image/*" capture="environment" hidden aria-label="Take photo">

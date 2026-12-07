@@ -68,13 +68,10 @@
             pasteHelp.classList.add('d-block');
         };
         const pasteHint = 'Copy a photo, then press Ctrl+V (Windows) or Command+V (Mac) here.';
-        let pasteVersion = 0;
-        let clipboardBusy = false;
         pasteButton.addEventListener('focus', () => showPasteHelp(pasteHint));
         // An editable target reliably receives native paste, including on HTTP.
         pasteButton.addEventListener('beforeinput', event => event.preventDefault());
-        const pasteIcon = pasteButton.innerHTML;
-        pasteButton.addEventListener('input', () => { pasteButton.innerHTML = pasteIcon; });
+        pasteButton.addEventListener('input', () => { pasteButton.value = ''; });
         filesInput.closest('form').addEventListener('paste', (event) => {
             let images = Array.from(event.clipboardData?.items || [])
                 .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
@@ -83,7 +80,6 @@
             // Preserve ordinary text pasting into the note field.
             if (!images.length && !pasteButton.contains(event.target)) return;
             event.preventDefault();
-            pasteVersion++;
             if (!images.length) {
                 showPasteHelp('No image found. Copy the image itself, rather than its link.');
                 return;
@@ -91,37 +87,30 @@
             add(images);
             showPasteHelp(error.textContent ? 'Check the photo limits below.' : 'Photo pasted. Review the preview before sending.');
         });
-        pasteButton.addEventListener('click', async () => {
+        // Clicking only focuses the native paste target; no clipboard permission prompt.
+        pasteButton.addEventListener('click', () => pasteButton.focus());
+        let dragDepth = 0;
+        const clearDrag = () => {
+            dragDepth = 0;
+            pasteButton.classList.remove('border-primary', 'bg-light');
+        };
+        picker.addEventListener('dragenter', event => {
+            event.preventDefault();
+            dragDepth++;
+            pasteButton.classList.add('border-primary', 'bg-light');
+        });
+        picker.addEventListener('dragover', event => {
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+        });
+        picker.addEventListener('dragleave', () => {
+            if (--dragDepth <= 0) clearDrag();
+        });
+        picker.addEventListener('drop', event => {
+            event.preventDefault();
+            clearDrag();
+            add(Array.from(event.dataTransfer?.files || []));
             pasteButton.focus();
-            if (clipboardBusy) return;
-            if (!window.isSecureContext || !navigator.clipboard?.read) {
-                showPasteHelp('Press Ctrl+V (Windows) or Command+V (Mac) now. This browser does not allow one-click clipboard access here.');
-                return;
-            }
-            clipboardBusy = true;
-            const version = ++pasteVersion;
-            try {
-                const items = await navigator.clipboard.read();
-                const images = [];
-                for (const item of items) {
-                    const type = item.types.find(type => ['image/png', 'image/jpeg'].includes(type));
-                    if (type) {
-                        const blob = await item.getType(type);
-                        images.push(new File([blob], 'pasted-photo-' + Date.now() + '-' + images.length + (type === 'image/png' ? '.png' : '.jpg'), {type}));
-                    }
-                }
-                if (version !== pasteVersion) return;
-                if (!images.length) {
-                    showPasteHelp('No image found. Copy the image itself, rather than its link.');
-                    return;
-                }
-                add(images);
-                showPasteHelp(error.textContent ? 'Check the photo limits below.' : 'Photo pasted. Review the preview before sending.');
-            } catch {
-                if (version === pasteVersion) showPasteHelp(pasteHint);
-            } finally {
-                clipboardBusy = false;
-            }
         });
         filesInput.addEventListener('change', () => add(Array.from(filesInput.files)));
         camera.addEventListener('change', () => {
@@ -130,7 +119,8 @@
         });
         filesInput.closest('form').addEventListener('reset', () => {
             selected = [];
-            pasteVersion++;
+            clearDrag();
+            pasteButton.value = '';
             pasteHelp.classList.add('d-none');
             pasteHelp.classList.remove('d-block');
             error.textContent = '';
