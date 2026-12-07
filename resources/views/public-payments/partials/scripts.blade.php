@@ -1,0 +1,3 @@
+<script nonce="{{$publicNonce}}">window.publicPaymentConfig = {{ \Illuminate\Support\Js::from(['token'=>$token,'square'=>$square,'origin'=>config('public_payments.origin'),'admin'=>($adminPayment ?? false),'basePath'=>($adminPayment ?? false) ? '/admin/take-payment/general/' : '/pay/','csrf'=>($adminPayment ?? false) ? csrf_token() : null]) }};</script>
+@if(collect($methods)->contains('key','card') && $settings['enabled'])<script nonce="{{$publicNonce}}" src="{{$square['environment']==='live'?'https://web.squarecdn.com/v1/square.js':'https://sandbox.web.squarecdn.com/v1/square.js'}}"></script>@endif
+<script src="{{ ($adminPayment ?? false) ? route('admin.take-payment.general.script') : '/pay/form.js' }}" defer></script>

@@ -32,7 +32,7 @@ class PublicPaymentController extends Controller
         $token = Crypt::encryptString(json_encode(['uuid'=>(string) Str::uuid(), 'expires'=>time()+86400, 'admin_user_id'=>$this->adminId()]));
         $square = $this->settings->squareConfiguration();
         $adminPayment = $this->adminId() !== null;
-        return response()->view('public-payments.form', compact('settings','methods','token','square','adminPayment'))
+        return response()->view($adminPayment ? 'admin.take-payment.general' : 'public-payments.form', compact('settings','methods','token','square','adminPayment'))
             ->header('Cache-Control', 'no-store, private');
     }
     private function token(string $value): array

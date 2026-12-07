@@ -316,7 +316,7 @@ class PublicPaymentTest extends TestCase
         $admin = User::factory()->create();
         $this->actingAs($admin);
         $this->get('/admin/take-payment')->assertOk()->assertSee('Take General Payment');
-        $token = $this->get('/admin/take-payment/general')->assertOk()->assertSee('Waive processing fee')->viewData('token');
+        $token = $this->get('/admin/take-payment/general')->assertOk()->assertSee('Waive processing fee')->assertSee('admin-sidebar')->assertSee('admin-topbar')->viewData('token');
         $input = ['token'=>$token, 'amount'=>'100.00', 'payer_name'=>'Jane Doe', 'payer_email'=>'jane@example.com',
             'purpose'=>'General deposit', 'card_type'=>'CREDIT'];
         $this->postJson('/admin/take-payment/general/quote', $input)->assertOk()->assertJson(['fee'=>320]);
