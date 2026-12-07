@@ -162,6 +162,13 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->group(function (
     Route::get('actions/export-landinvest', \App\Integrations\LandInvest\ExportController::class)->name('landinvest.export');
     Route::get('take-payment', [\App\Http\Controllers\Admin\TakePaymentController::class, 'create'])->middleware('square.payment-csp')->name('take-payment.create');
     Route::post('take-payment', [\App\Http\Controllers\Admin\TakePaymentController::class, 'store'])->block(60, 10)->name('take-payment.store');
+    Route::prefix('take-payment/general')->name('take-payment.general.')->middleware('square.payment-csp')->group(function () {
+        Route::get('/', [\App\Http\Controllers\PublicPaymentController::class, 'create'])->name('create');
+        Route::get('form.js', fn () => response()->file(resource_path('js/public-payments.js'), ['Content-Type'=>'text/javascript']))->name('script');
+        Route::post('quote', [\App\Http\Controllers\PublicPaymentController::class, 'quote'])->middleware('throttle:15,1')->name('quote');
+        Route::post('charge', [\App\Http\Controllers\PublicPaymentController::class, 'store'])->middleware('throttle:5,1')->name('charge');
+        Route::post('status', [\App\Http\Controllers\PublicPaymentController::class, 'status'])->name('status');
+    });
     Route::get('take-payment/{intent}', [\App\Http\Controllers\Admin\TakePaymentController::class, 'show'])->name('take-payment.show');
     Route::post('take-payment/{intent}/receipt', [\App\Http\Controllers\Admin\TakePaymentController::class, 'receipt'])->name('take-payment.receipt');
     Route::get('actions/report-snapshots', [ReportSnapshotController::class, 'index'])->name('report-snapshots.index');

@@ -10,12 +10,22 @@ class PublicPaymentService
     {
         $payment = Cache::lock('public-pay:'.$quote['uuid'], 30)->block(3, function () use ($quote) {
             if ($existing = PublicPayment::where('uuid', $quote['uuid'])->first()) return $existing;
-            return PublicPayment::firstOrCreate(['uuid'=>$quote['uuid']], [
-                'payer_name'=>$quote['payer_name'], 'payer_email'=>$quote['payer_email'], 'purpose'=>$quote['purpose'],
-                'base_amount'=>$quote['base_amount'], 'processing_fee_amount'=>$quote['processing_fee_amount'],
-                'amount'=>$quote['amount'], 'card_type'=>$quote['card_type'], 'fee_rules'=>$quote['fee_rules'],
-                'environment'=>$quote['environment'], 'location_id'=>$quote['location_id'], 'status'=>'processing',
-            ]);
+            return DB::transaction(function () use ($quote) {
+                $payment = PublicPayment::firstOrCreate(['uuid'=>$quote['uuid']], [
+                    'payer_name'=>$quote['payer_name'], 'payer_email'=>$quote['payer_email'], 'purpose'=>$quote['purpose'],
+                    'base_amount'=>$quote['base_amount'], 'processing_fee_amount'=>$quote['processing_fee_amount'],
+                    'amount'=>$quote['amount'], 'card_type'=>$quote['card_type'], 'fee_rules'=>$quote['fee_rules'],
+                    'environment'=>$quote['environment'], 'location_id'=>$quote['location_id'], 'status'=>'processing',
+                ]);
+                if ($payment->wasRecentlyCreated && !empty($quote['admin_user_id'])) {
+                    \App\Models\AuditLog::create([
+                        'actor_type'=>'administrator', 'actor_user_id'=>$quote['admin_user_id'],
+                        'event'=>'payment.admin_general_initiated', 'auditable_type'=>PublicPayment::class, 'auditable_id'=>$payment->id,
+                        'after_values'=>['amount'=>$payment->amount, 'processing_fee_waived'=>$quote['admin_fee_waived'] ?? false],
+                    ]);
+                }
+                return $payment;
+            });
         });
         if (! $payment->wasRecentlyCreated) return $payment;
         try {

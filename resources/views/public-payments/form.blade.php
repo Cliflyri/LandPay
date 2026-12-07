@@ -1,3 +1,4 @@
+@php $publicNonce = $publicNonce ?? $cspNonce ?? ''; @endphp
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Make a payment | MohaveDeals</title>
@@ -8,7 +9,13 @@
 @if(!$settings['enabled'] || !$methods)
 <section><h2>Payments are currently unavailable</h2><p>Please contact MohaveDeals for help making your payment.</p></section>
 @else
+@if($adminPayment ?? false)<p><a href="{{ route('admin.take-payment.create') }}">Back to take payment</a></p>@endif
 <form id="public-payment-form">
+@if($adminPayment ?? false)
+<section><h2>Admin payment options</h2>
+<label><input id="waive-processing-fee" type="checkbox" style="width:auto"> Waive processing fee</label>
+<p class="muted">Applies to this card payment only. Review the total before charging.</p></section>
+@endif
 <section><h2>Step 1: Enter payment amount</h2><label for="amount">Amount (USD)</label>
 <input id="amount" name="amount" inputmode="decimal" placeholder="0.00" required autocomplete="off">
 @if(filled($settings['minimum']) || filled($settings['maximum']))<p class="muted">
@@ -46,6 +53,6 @@ Limits apply before any processing fee.</p>@endif
 <section id="payment-result" hidden><h2 id="result-heading">Payment status</h2><div id="result-summary" class="summary"></div><p id="reference" class="muted"></p><div class="actions"><button id="check-status" type="button">Check payment status</button><button id="new-payment" type="button" class="secondary" hidden>Make another payment</button></div><p id="result-message" class="message" role="status" aria-live="polite"></p></section>
 <div id="message" class="message" role="status" aria-live="polite" hidden></div>
 </main>
-<script nonce="{{$publicNonce}}">window.publicPaymentConfig = {{ \Illuminate\Support\Js::from(['token'=>$token,'square'=>$square,'origin'=>config('public_payments.origin')]) }};</script>
+<script nonce="{{$publicNonce}}">window.publicPaymentConfig = {{ \Illuminate\Support\Js::from(['token'=>$token,'square'=>$square,'origin'=>config('public_payments.origin'),'admin'=>($adminPayment ?? false),'basePath'=>($adminPayment ?? false) ? '/admin/take-payment/general/' : '/pay/','csrf'=>($adminPayment ?? false) ? csrf_token() : null]) }};</script>
 @if(collect($methods)->contains('key','card') && $settings['enabled'])<script nonce="{{$publicNonce}}" src="{{$square['environment']==='live'?'https://web.squarecdn.com/v1/square.js':'https://sandbox.web.squarecdn.com/v1/square.js'}}"></script>@endif
-<script src="/pay/form.js" defer></script></body></html>
+<script src="{{ ($adminPayment ?? false) ? route('admin.take-payment.general.script') : '/pay/form.js' }}" defer></script></body></html>

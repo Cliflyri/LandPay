@@ -11,6 +11,10 @@ use Illuminate\Validation\{Rule, ValidationException};
 class PublicPaymentController extends Controller
 {
     public function __construct(private PublicPaymentSettings $settings, private PublicPaymentService $payments) {}
+    private function adminId(): ?int
+    {
+        return request()->routeIs('admin.take-payment.general.*') ? (int) request()->user()->id : null;
+    }
     public function create()
     {
         $settings = $this->settings->values();
@@ -25,15 +29,18 @@ class PublicPaymentController extends Controller
             }
         }
         unset($method);
-        $token = Crypt::encryptString(json_encode(['uuid'=>(string) Str::uuid(), 'expires'=>time()+86400]));
+        $token = Crypt::encryptString(json_encode(['uuid'=>(string) Str::uuid(), 'expires'=>time()+86400, 'admin_user_id'=>$this->adminId()]));
         $square = $this->settings->squareConfiguration();
-        return response()->view('public-payments.form', compact('settings','methods','token','square'));
+        $adminPayment = $this->adminId() !== null;
+        return response()->view('public-payments.form', compact('settings','methods','token','square','adminPayment'))
+            ->header('Cache-Control', 'no-store, private');
     }
     private function token(string $value): array
     {
         try {
             $data = json_decode(Crypt::decryptString($value), true, flags: JSON_THROW_ON_ERROR);
             if (! Str::isUuid($data['uuid'] ?? '') || ($data['expires'] ?? 0) < time()) throw new \RuntimeException;
+            if (($data['admin_user_id'] ?? null) !== $this->adminId()) throw new \RuntimeException;
             return $data;
         } catch (\Throwable) {
             throw ValidationException::withMessages(['payment'=>'This payment form has expired. Refresh the page to start again.']);
@@ -50,7 +57,7 @@ class PublicPaymentController extends Controller
             'token'=>['required','string','max:5000'], 'amount'=>['required','regex:/^\d{1,10}(\.\d{1,2})?$/'],
             'payer_name'=>['required','string','max:120'], 'payer_email'=>['required','email:rfc','max:254'],
             'purpose'=>['required','string','max:1000'], 'card_type'=>['required',Rule::in(['CREDIT','DEBIT','PREPAID','UNKNOWN'])],
-            'website'=>['nullable','max:0'],
+            'website'=>['nullable','max:0'], 'waive_processing_fee'=>['sometimes','boolean'],
         ]);
         $token = $this->token($data['token']);
         $base = Money::toCents($data['amount']);
@@ -60,9 +67,10 @@ class PublicPaymentController extends Controller
             throw ValidationException::withMessages(['amount'=>'Enter an amount within the payment limits shown.']);
         }
         $config = $this->settings->squareConfiguration();
-        $fee = SquareProcessingFee::fromConfiguration($base,$data['card_type'],$config);
+        $waived = $this->adminId() !== null && $request->boolean('waive_processing_fee');
+        $fee = $waived ? 0 : SquareProcessingFee::fromConfiguration($base,$data['card_type'],$config);
         $quote = [
-            'uuid'=>$token['uuid'], 'expires'=>time()+600, 'base_amount'=>$base, 'processing_fee_amount'=>$fee, 'amount'=>$base+$fee,
+            'uuid'=>$token['uuid'], 'expires'=>time()+600, 'admin_user_id'=>$this->adminId(), 'admin_fee_waived'=>$waived, 'base_amount'=>$base, 'processing_fee_amount'=>$fee, 'amount'=>$base+$fee,
             'payer_name'=>trim($data['payer_name']), 'payer_email'=>strtolower(trim($data['payer_email'])), 'purpose'=>trim($data['purpose']),
             'card_type'=>$data['card_type'], 'fee_rules'=>$config, 'environment'=>$config['environment'], 'location_id'=>$config['location_id'],
         ];

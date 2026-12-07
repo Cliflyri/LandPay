@@ -1,7 +1,7 @@
 (() => {
     const config = window.publicPaymentConfig, $ = selector => document.querySelector(selector);
     const form = $('#public-payment-form'), message = $('#message'), amount = $('#amount'), pay = $('#pay-button');
-    const storageKey = 'mohavedeals-public-payment';
+    const storageKey = config.admin ? 'landpay-admin-general-payment' : 'mohavedeals-public-payment';
     let token = config.token, card, cardLoading, quote, busy = false, submitted = false;
     const money = cents => (cents / 100).toFixed(2);
     const tell = text => {
@@ -14,8 +14,8 @@
     const api = async (path, data) => {
         const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 45000);
         try {
-            const response = await fetch('/pay/' + path, { method: 'POST', credentials: 'omit',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            const response = await fetch((config.basePath || '/pay/') + path, { method: 'POST', credentials: config.admin ? 'same-origin' : 'omit',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(config.admin ? {'X-CSRF-TOKEN':config.csrf} : {}) },
                 body: JSON.stringify(data), signal: controller.signal });
             const body = await response.json();
             if (!response.ok) {
@@ -55,7 +55,7 @@
         finally { button.disabled = false; }
     }
     $('#check-status').addEventListener('click',check);
-    $('#new-payment').addEventListener('click',() => { remember(null); location.assign('/pay/'); });
+    $('#new-payment').addEventListener('click',() => { remember(null); location.assign(config.basePath || '/pay/'); });
     function reset() {
         if (submitted) return;
         quote = null;
@@ -98,6 +98,7 @@
         reset();
         document.querySelectorAll('[data-amount]').forEach(el => el.textContent = money(Math.round((Number(amount.value) || 0) * 100)));
     });
+    $('#waive-processing-fee')?.addEventListener('change',reset);
     $('#change-payment')?.addEventListener('click',reset);
     document.querySelectorAll('[data-copy]').forEach(button => {
         let resetTimer;
@@ -125,7 +126,7 @@
             const input = $(selector);
             if (!input.value.trim() || !input.checkValidity()) { tell('Please enter your name, email, and payment purpose.'); input.focus(); return; }
         }
-        busy = true; pay.disabled = true; tell('');
+        busy = true; pay.disabled = true; if ($('#waive-processing-fee')) $('#waive-processing-fee').disabled = true; tell('');
         let charging = false;
         try {
             if (!quote) {
@@ -133,7 +134,7 @@
                 if (details.status !== 'OK') { tell(details.errors?.[0]?.message || 'Check your card details.'); return; }
                 const type = details.details?.card?.cardType || 'UNKNOWN';
                 quote = await api('quote',{token, amount:amount.value, payer_name:$('#payer-name').value, payer_email:$('#payer-email').value,
-                    purpose:$('#purpose').value, website:$('#website').value, card_type:type});
+                    purpose:$('#purpose').value, website:$('#website').value, card_type:type, waive_processing_fee:!!$('#waive-processing-fee')?.checked});
                 quote.cardType = type;
                 summary($('#review'),quote); $('#review').hidden = false; $('#change-payment').hidden = false; $('#card-container').hidden = true;
                 form.querySelectorAll('input,textarea').forEach(input => input.readOnly = true);
@@ -141,7 +142,7 @@
                 return;
             }
             const source = await card.tokenize({ amount:money(quote.total), currencyCode:'USD', intent:'CHARGE',
-                billingContact:{givenName:$('#payer-name').value,email:$('#payer-email').value}, customerInitiated:true, sellerKeyedIn:false });
+                billingContact:{givenName:$('#payer-name').value,email:$('#payer-email').value}, customerInitiated:!config.admin, sellerKeyedIn:!!config.admin });
             if (source.status !== 'OK') { tell(source.errors?.[0]?.message || 'Check your card details.'); reset(); return; }
             if ((source.details?.card?.cardType || 'UNKNOWN') !== quote.cardType) { reset(); tell('Please review your card and payment total again.'); return; }
             remember(token); charging = true;
@@ -157,7 +158,7 @@
                 tell(error.rejected ? error.message : "We couldn't connect to prepare your card payment. Nothing was submitted yet - please try again.");
                 reset();
             }
-        } finally { busy = false; pay.disabled = submitted; }
+        } finally { busy = false; pay.disabled = submitted; if ($('#waive-processing-fee')) $('#waive-processing-fee').disabled = submitted; }
     });
     // Retain the same checkout identity across reloads; checking status never charges a card.
     (async () => {

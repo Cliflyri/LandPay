@@ -309,4 +309,40 @@ class PublicPaymentTest extends TestCase
         $this->get(route('admin.payment-methods.index'))->assertOk()->assertDontSee('Processing fees are currently waived for public payments.');
     }
 
+    public function test_admin_general_payment_waiver_records_notice_emails_and_audit_once(): void
+    {
+        $this->configure();
+        $this->get('/admin/take-payment/general')->assertRedirect('/admin/login');
+        $admin = User::factory()->create();
+        $this->actingAs($admin);
+        $this->get('/admin/take-payment')->assertOk()->assertSee('Take General Payment');
+        $token = $this->get('/admin/take-payment/general')->assertOk()->assertSee('Waive processing fee')->viewData('token');
+        $input = ['token'=>$token, 'amount'=>'100.00', 'payer_name'=>'Jane Doe', 'payer_email'=>'jane@example.com',
+            'purpose'=>'General deposit', 'card_type'=>'CREDIT'];
+        $this->postJson('/admin/take-payment/general/quote', $input)->assertOk()->assertJson(['fee'=>320]);
+        $quote = $this->postJson('/admin/take-payment/general/quote', $input + ['waive_processing_fee'=>true])
+            ->assertOk()->assertJson(['fee'=>0, 'total'=>10000])->json('quote');
+        $this->postPublic('charge', ['token'=>$token, 'quote'=>$quote, 'source_id'=>'test-source'])->assertUnprocessable();
+        $this->fakeSquare();
+        $charge = ['token'=>$token, 'quote'=>$quote, 'source_id'=>'test-source'];
+        $this->postJson('/admin/take-payment/general/charge', $charge)->assertOk()->assertJson(['status'=>'received','fee'=>0]);
+        $this->postJson('/admin/take-payment/general/charge', $charge)->assertOk();
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('public_payments', 1);
+        $this->assertDatabaseCount('public_payment_emails', 2);
+        $this->assertDatabaseHas('admin_notices', ['type'=>'public_payment_received']);
+        $this->assertDatabaseHas('audit_logs', ['event'=>'payment.admin_general_initiated','actor_user_id'=>$admin->id]);
+        $this->actingAs(User::factory()->create());
+        $this->postJson('/admin/take-payment/general/status', ['token'=>$token])->assertUnprocessable();
+    }
+
+    public function test_public_caller_cannot_request_admin_fee_waiver(): void
+    {
+        $this->configure();
+        $page = $this->get($this->origin.'/pay/')->assertOk()->assertDontSee('Waive processing fee');
+        $this->postPublic('quote', ['token'=>$page->viewData('token'), 'amount'=>'100.00',
+            'payer_name'=>'Jane Doe','payer_email'=>'jane@example.com','purpose'=>'Deposit',
+            'card_type'=>'CREDIT','waive_processing_fee'=>true])->assertOk()->assertJson(['fee'=>320]);
+    }
+
 }

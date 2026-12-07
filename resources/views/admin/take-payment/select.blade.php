@@ -10,7 +10,15 @@
 <input id="payment-client-search" class="form-control" type="search" autocomplete="off" placeholder="Start typing a name, email, or plan number">
 <div id="payment-client-results" class="list-group mt-3"></div>
 <p id="payment-client-empty" class="text-muted mt-3" hidden>No matching clients with active or paused plans.</p>
-</div></div></section>
+</div>
+@unless(isset($selectionUrl))
+<div class="admin-heading mt-5"><h2>Take General Payment</h2></div>
+<div class="admin-next-card mt-4">
+<p>Take a payment without selecting a client or plan.</p>
+<a class="btn btn-brand" href="{{ route('admin.take-payment.general.create') }}">Take General Payment</a>
+</div>
+@endunless
+</div></section>
 @endsection
 @push('scripts')
 <script @isset($cspNonce) nonce='{{$cspNonce}}' @endisset>
