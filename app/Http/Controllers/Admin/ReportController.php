@@ -224,7 +224,7 @@ class ReportController extends Controller
 
     private function fees(Request $request): array
     {
-        $query = InvoiceItem::query()->where('item_type', '!=', InvoiceItemType::ScheduledPurchasePayment->value)
+        $query = InvoiceItem::query()->whereNotIn('item_type', [InvoiceItemType::ScheduledPurchasePayment->value, InvoiceItemType::PropertyTax->value])
             ->whereHas('invoice', fn ($q) => $q->where('status', '!=', 'voided'))
             ->whereHas('invoice.paymentPlan', fn ($q) => $q->includedInReports())->whereNull('retired_at')->with(['invoice.paymentPlan.memberships.client'])->orderByDesc('id');
         if ($request->filled('from')) $query->whereHas('invoice', fn ($q) => $q->whereDate('issue_date', '>=', $request->from));
@@ -255,7 +255,9 @@ class ReportController extends Controller
         });
         $direct = PaymentAllocation::query()
             ->whereNull('invoice_item_id')
-            ->whereIn('allocation_type', [PaymentAllocationType::ServiceFee->value, PaymentAllocationType::ProcessingFee->value])
+            ->whereIn('allocation_type', $request->boolean('include_processing_fees')
+                ? [PaymentAllocationType::ServiceFee->value, PaymentAllocationType::ProcessingFee->value]
+                : [PaymentAllocationType::ServiceFee->value])
             ->with(['payment.payer', 'payment.financialTransaction.paymentPlan.memberships.client', 'payment.financialTransaction.reversedBy'])->whereHas('payment.financialTransaction.paymentPlan', fn ($q) => $q->includedInReports())->whereHas('payment', fn ($q) => $q->whereNull('payer_client_id')->orWhereHas('payer', fn ($c) => $c->where('excluded_from_reports', false)))
             ->whereHas('payment', function ($query) use ($request): void {
                 if ($request->filled('from')) $query->whereDate('received_date', '>=', $request->from);
@@ -296,7 +298,7 @@ class ReportController extends Controller
 
     private function filters(Request $request): array
     {
-        return ['from' => $request->string('from')->value(), 'to' => $request->string('to')->value(),
+        return ['include_processing_fees' => $request->boolean('include_processing_fees'), 'from' => $request->string('from')->value(), 'to' => $request->string('to')->value(),
             'search' => trim($request->string('search')->value()), 'status' => $request->string('status')->value() ?: 'all',
             'aging' => $request->string('aging')->value(), 'portal_status' => $request->string('portal_status')->value() ?: 'pending',
             'sms_tab' => $request->string('tab')->value() === 'log' ? 'log' : 'clients'];

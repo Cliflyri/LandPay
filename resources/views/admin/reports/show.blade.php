@@ -14,6 +14,7 @@ if(in_array($report,['contracts','client-portals','client-sms'])){
 }
 if($report==='receivables' && $filters['aging']) $scope.=' · '.$filters['aging'];
 if($report==='contracts' && $filters['status']!=='all') $scope.=' · '.str($filters['status'])->title();
+if($report==='fees') $scope.=$filters['include_processing_fees'] ? ' ? Merchant processing fees included' : ' ? Merchant processing fees excluded';
 if($filters['search']) $scope.=' · Search: '.$filters['search'];
 @endphp
 <section class="admin-section report-page"><div class="container-fluid dashboard-container">
@@ -24,6 +25,7 @@ if($filters['search']) $scope.=' · Search: '.$filters['search'];
 @if(!in_array($report,['contracts','client-portals','client-sms']))<div class="col-sm-6 col-lg-2"><label class="form-label">From</label><input class="form-control" type="date" name="from" value="{{$filters['from']}}"></div><div class="col-sm-6 col-lg-2"><label class="form-label">To</label><input class="form-control" type="date" name="to" value="{{$filters['to']}}"></div>@endif
 <div class="col-lg-4"><label class="form-label">Client, plan, APN, or reference</label><input class="form-control" name="search" value="{{$filters['search']}}" placeholder="Search report"></div>
 @if($report==='contracts')<div class="col-sm-6 col-lg-2"><label class="form-label">Plan status</label><select class="form-select" name="status">@foreach(['all'=>'All','active'=>'Active','paused'=>'Paused','draft'=>'Draft','terminated'=>'Terminated','closed'=>'Closed'] as $v=>$label)<option value="{{$v}}" @selected($filters['status']===$v)>{{$label}}</option>@endforeach</select></div>@endif
+@if($report==='fees')<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="include-processing-fees" name="include_processing_fees" value="1" @checked($filters['include_processing_fees'])><label class="form-check-label" for="include-processing-fees">Include merchant processing fees</label></div></div>@endif
 <div class="col-auto"><button class="btn btn-brand">Apply filters</button></div><div class="col-auto"><a class="btn btn-outline-brand" href="{{route('admin.reports.show',['report'=>$report])}}">Clear</a></div></form></div>
 
 @if($report==='client-portals')
