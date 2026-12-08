@@ -225,6 +225,7 @@ class ReportController extends Controller
     private function fees(Request $request): array
     {
         $query = InvoiceItem::query()->where('item_type', '!=', InvoiceItemType::ScheduledPurchasePayment->value)
+            ->whereHas('invoice', fn ($q) => $q->where('status', '!=', 'voided'))
             ->whereHas('invoice.paymentPlan', fn ($q) => $q->includedInReports())->whereNull('retired_at')->with(['invoice.paymentPlan.memberships.client'])->orderByDesc('id');
         if ($request->filled('from')) $query->whereHas('invoice', fn ($q) => $q->whereDate('issue_date', '>=', $request->from));
         if ($request->filled('to')) $query->whereHas('invoice', fn ($q) => $q->whereDate('issue_date', '<=', $request->to));
