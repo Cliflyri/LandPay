@@ -227,6 +227,15 @@ class ReportController extends Controller
         $query = InvoiceItem::query()->whereNotIn('item_type', [InvoiceItemType::ScheduledPurchasePayment->value, InvoiceItemType::PropertyTax->value])
             ->whereHas('invoice', fn ($q) => $q->where('status', '!=', 'voided'))
             ->whereHas('invoice.paymentPlan', fn ($q) => $q->includedInReports())->whereNull('retired_at')->with(['invoice.paymentPlan.memberships.client'])->orderByDesc('id');
+        // Older manual tax lines used Other rather than the dedicated property-tax type.
+        $query->where(fn ($q) => $q->where('item_type', '!=', InvoiceItemType::Other->value)
+            ->orWhereRaw("LOWER(TRIM(description)) NOT REGEXP '^([0-9]{4} +)?property +tax(es)?( +[0-9]{4})?$'"));
+        if (!$request->boolean('include_processing_fees')) {
+            // Square also records processing fees as administrative invoice items.
+            $query->where(fn ($q) => $q->where('item_type', '!=', InvoiceItemType::AdministrativeFee->value)
+                ->orWhereRaw("LOWER(TRIM(description)) != 'processing fee'"))
+                ->whereDoesntHave('sourceTransaction', fn ($q) => $q->where('idempotency_key', 'like', 'square-processing-fee:%'));
+        }
         if ($request->filled('from')) $query->whereHas('invoice', fn ($q) => $q->whereDate('issue_date', '>=', $request->from));
         if ($request->filled('to')) $query->whereHas('invoice', fn ($q) => $q->whereDate('issue_date', '<=', $request->to));
         if ($request->filled('search')) {
