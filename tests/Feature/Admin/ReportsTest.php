@@ -18,4 +18,25 @@ class ReportsTest extends TestCase{
  public function test_reports_require_authentication():void{
   $this->get(route('admin.reports.show'))->assertRedirect(route('admin.login'));
  }
+
+ public function test_processing_fee_toggle_changes_rows_totals_and_csv():void{
+  $user=User::factory()->create();$this->actingAs($user);
+  $plan=\App\Models\PaymentPlan::create(['plan_number'=>'FEE-TOGGLE','title'=>'Fee test',
+   'original_purchase_balance'=>100000,'customary_monthly_payment'=>10000,'monthly_due_day'=>1,
+   'plan_start_date'=>today(),'status'=>'active','created_by_user_id'=>$user->id,'updated_by_user_id'=>$user->id]);
+  $transaction=\App\Models\FinancialTransaction::create(['payment_plan_id'=>$plan->id,'type'=>'payment',
+   'gross_amount'=>10320,'effective_date'=>today(),'posted_at'=>now(),'actor_type'=>'administrator','posted_by_user_id'=>$user->id]);
+  $payment=\App\Models\Payment::create(['financial_transaction_id'=>$transaction->id,'received_date'=>today(),
+   'payment_method'=>'card','gross_amount'=>10320,'current_invoice_amount'=>10000]);
+  $payment->allocations()->create(['allocation_type'=>'processing_fee','amount'=>320]);
+  foreach([false,true,false] as $include){
+   $params=['report'=>'fees','include_processing_fees'=>$include ? '1' : '0'];
+   $page=$this->get(route('admin.reports.show',$params))->assertOk();
+   $this->assertSame($include ? 1 : 0,$page->viewData('rows')->total());
+   $this->assertSame($include ? 320 : 0,$page->viewData('totals')['Assessed']);
+   $this->assertSame($include ? 320 : 0,$page->viewData('totals')['Collected']);
+   $csv=$this->get(route('admin.reports.export',$params))->assertOk()->streamedContent();
+   $this->assertSame($include,str_contains($csv,'Processing Fee'));
+  }
+ }
 }

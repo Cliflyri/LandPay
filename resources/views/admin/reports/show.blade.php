@@ -14,7 +14,7 @@ if(in_array($report,['contracts','client-portals','client-sms'])){
 }
 if($report==='receivables' && $filters['aging']) $scope.=' · '.$filters['aging'];
 if($report==='contracts' && $filters['status']!=='all') $scope.=' · '.str($filters['status'])->title();
-if($report==='fees') $scope.=$filters['include_processing_fees'] ? ' ? Merchant processing fees included' : ' ? Merchant processing fees excluded';
+if($report==='fees') $scope.=$filters['include_processing_fees'] ? ' - Merchant processing fees included' : ' - Merchant processing fees excluded';
 if($filters['search']) $scope.=' · Search: '.$filters['search'];
 @endphp
 <section class="admin-section report-page"><div class="container-fluid dashboard-container">
@@ -71,6 +71,9 @@ if($filters['search']) $scope.=' · Search: '.$filters['search'];
 @endsection
 @push('scripts')
 <script>
+document.getElementById('include-processing-fees')?.addEventListener('change', function () {
+    this.form.requestSubmit();
+});
 document.querySelectorAll('[data-portal-status-tab]').forEach(function(link){
     link.addEventListener('click',function(){sessionStorage.setItem('portalStatusScroll',String(window.scrollY));});
 });
