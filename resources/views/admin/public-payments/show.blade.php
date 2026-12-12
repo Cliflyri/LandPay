@@ -20,6 +20,19 @@
     @if($payment->plan_reversed_at)<p><strong>Plan payment: Reversed</strong><br>Reversed when Square accepted the refund request.</p>
     @elseif(in_array($payment->status, ['refund_pending','refund_failed','refunded'], true))<div class="alert alert-warning">{{ $payment->plan_reversal_error ?: 'Refund accepted. The plan reversal is pending.' }}</div>
     @endif
+    <div class="border-top pt-2 mt-3 small">
+        <strong>Dashboard notices</strong>
+        @forelse($paymentNotices as $notice)
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+            <span>{{ $notice->title }}</span>
+            <form method="post" action="{{ route('admin.notices.dismiss', $notice) }}">@csrf
+                <button class="btn btn-sm btn-outline-brand">Dismiss notice</button>
+            </form>
+        </div>
+        @empty
+        <p class="text-muted mb-0 mt-1">No active dashboard notices for this payment.</p>
+        @endforelse
+    </div>
 @elseif($payment->status === 'received' && $payment->received_at && !$payment->actions->contains(fn ($action) => $action->type === 'refund' && $action->status !== 'failed'))
     <a class="btn btn-outline-brand" href="{{ route('admin.public-payments.apply.create', $payment) }}">Apply to client plan</a>
     <p class="form-text">You can create the client and plan first, then return here to apply this payment.</p>

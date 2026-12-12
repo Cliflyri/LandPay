@@ -50,6 +50,8 @@ class PublicPaymentController extends Controller
         return view('admin.public-payments.show',[
             'payment'=>$publicPayment->load('emails','actions','planPayment.financialTransaction.paymentPlan','appliedBy'), 'availableAction'=>$availableAction,
             'squareStatus'=>$squareStatus, 'actionWarning'=>$actionWarning,
+            'paymentNotices'=>\App\Models\AdminNotice::where('public_payment_id', $publicPayment->id)
+                ->whereNull('dismissed_at')->latest()->get(),
         ]);
     }
     public function action(Request $request, PublicPayment $publicPayment, string $action, PublicPaymentActionService $service)

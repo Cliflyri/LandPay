@@ -316,6 +316,26 @@ class PublicPaymentAllocationTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_applied_payment_notice_can_be_dismissed_from_details(): void
+    {
+        [$payment, $admin, $plan, $client] = $this->setupPayment();
+        $this->applyPayment($payment, $plan, $client)->assertSessionHasNoErrors();
+        $notice = \App\Models\AdminNotice::create(['public_payment_id'=>$payment->id,
+            'type'=>'public_payment_received', 'title'=>'This payment notice', 'message'=>'Payment received']);
+        $unrelated = \App\Models\AdminNotice::create(['type'=>'unrelated', 'title'=>'Unrelated notice', 'message'=>'Other']);
+        $url = route('admin.public-payments.show', $payment);
+        $this->get($url)->assertOk()->assertSee('Dashboard notices')->assertSee('This payment notice')
+            ->assertSee(route('admin.notices.dismiss', $notice), false)->assertDontSee('Unrelated notice');
+        $this->from($url)->post(route('admin.notices.dismiss', $notice))->assertRedirect($url);
+        $this->assertNotNull($notice->fresh()->dismissed_at);
+        $this->assertSame($admin->id, $notice->fresh()->dismissed_by_user_id);
+        $this->assertNull($unrelated->fresh()->dismissed_at);
+        $this->get($url)->assertOk()->assertSee('No active dashboard notices for this payment.')
+            ->assertDontSee('Dismiss notice');
+        $this->assertSame('received', $payment->fresh()->status);
+        Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+    }
+
     private function activePlanWithInvoice(): array
     {
         $user = User::factory()->create();
