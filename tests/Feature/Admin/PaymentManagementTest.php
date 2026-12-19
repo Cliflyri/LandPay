@@ -23,6 +23,26 @@ class PaymentManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_ledger_defaults_to_newest_and_header_switches_to_oldest(): void
+    {
+        [$user, $plan] = $this->activePlanWithInvoice();
+        foreach (['2026-08-08'=>'Earlier ledger activity', '2026-08-09'=>'Later ledger activity'] as $date=>$description) {
+            FinancialTransaction::create(['payment_plan_id'=>$plan->id, 'type'=>'refund', 'gross_amount'=>100,
+                'effective_date'=>$date, 'posted_at'=>now(), 'actor_type'=>'administrator',
+                'posted_by_user_id'=>$user->id, 'description'=>$description]);
+        }
+        $this->actingAs($user);
+        $params = ['plan'=>$plan, 'tab'=>'ledger'];
+        $newest = $this->get(route('admin.plans.show', $params))->assertOk()
+            ->assertSeeInOrder(['Later ledger activity', 'Earlier ledger activity'])
+            ->assertSee(route('admin.plans.show', $params + ['ledger_order'=>'asc']));
+        $oldest = $this->get(route('admin.plans.show', $params + ['ledger_order'=>'asc']))->assertOk()
+            ->assertSeeInOrder(['Earlier ledger activity', 'Later ledger activity'])
+            ->assertSee(route('admin.plans.show', $params + ['ledger_order'=>'desc']));
+        $this->assertSame($newest->viewData('ledgerRows')->pluck('balance')->all(),
+            $oldest->viewData('ledgerRows')->pluck('balance')->all());
+    }
+
     public function test_payment_form_defaults_to_the_current_arizona_date(): void
     {
         $this->assertSame('America/Phoenix', config('app.timezone'));

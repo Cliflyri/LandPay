@@ -158,9 +158,12 @@ $nextPayableInvoice=$plan->invoices->filter(fn($candidate)=>in_array($plan->stat
     </div>
     <div class="table-responsive mt-4">
         <table class="table table-sm table-striped align-middle mb-0">
-            <thead><tr><th>Date / activity</th><th>Invoice</th><th class="text-end">Payment</th><th class="text-end">Fee</th><th class="text-end">Applied to contract</th><th class="text-end">Credit change</th><th class="text-end">Contract balance</th></tr></thead>
+            @php
+                $oldestFirst = request('ledger_order') === 'asc';
+            @endphp
+            <thead><tr><th aria-sort="{{ $oldestFirst ? 'ascending' : 'descending' }}"><a href="{{ route('admin.plans.show', ['plan' => $plan, 'tab' => 'ledger', 'ledger_order' => $oldestFirst ? 'desc' : 'asc']) }}" title="{{ $oldestFirst ? 'Show newest first' : 'Show oldest first' }}">Date / activity <span aria-hidden="true">@if($oldestFirst)&uarr;@else&darr;@endif</span></a></th><th>Invoice</th><th class="text-end">Payment</th><th class="text-end">Fee</th><th class="text-end">Applied to contract</th><th class="text-end">Credit change</th><th class="text-end">Contract balance</th></tr></thead>
             <tbody>
-            @forelse($ledgerRows as $row)
+            @forelse($oldestFirst ? $ledgerRows : $ledgerRows->reverse() as $row)
                 <tr class="{{ $row['reversal'] ? 'text-muted' : '' }}">
                     <td class="text-nowrap">@if($row['payment'])<a class="dashboard-plan-link" href="{{ route('admin.payments.show', $row['payment']) }}">{{ $row['date']->format('M j, Y') }}</a>@else{{ $row['date']->format('M j, Y') }}@endif<span class="d-block text-muted small">{{ $row['description'] }}</span>@if($row['reversal'])<span class="badge text-bg-light">Reversal</span>@endif</td>
                     <td>@foreach($row['invoices'] as $invoice)<a class="dashboard-plan-link" href="{{ route('admin.invoices.show', $invoice) }}">{{ $invoice->invoice_number }}</a>{{ !$loop->last ? ', ' : '' }}@endforeach</td>
