@@ -130,7 +130,17 @@ $propertyProgressFirst = $amountDue <= 0 && !$planSummaries->contains(fn ($summa
 </a>&nbsp;&nbsp;
     <span class="dashboard-status status-due">{{str($pending->status)->replace('_',' ')->title()}}</span></p>@endforeach</div>@endif
 @if($planSummaries->isNotEmpty())<div class="admin-next-card mt-4"><h2>{{$planSummaries->count()>1?'Your Plans':'Your Plan'}}</h2>@foreach($planSummaries as $summary)<div class="mb-3"><strong>{{$summary['plan']->plan_number}}</strong> &middot; {{$summary['plan']->title}}
-<p class="mb-1">Your payment plan payments are <strong>{{\App\Support\Money::format($summary['monthly_payment'])}} per month</strong>.</p></div>@endforeach<small class="text-muted d-block mt-3">Larger payments may be sent at any time and 100% of the extra goes toward principal balance or next invoice. Additional payments can be made at any time; there are no pre-payment penalties.</small></div>@endif
+<p class="mb-1">Your payment plan payments are <strong>{{\App\Support\Money::format($summary['monthly_payment'])}} per month</strong>.</p>
+@if($summary['next_invoice'])
+<div class="dashboard-status status-current d-block mt-2" style="white-space: normal; line-height: 1.5; font-size: .85rem; font-weight: 600;">
+@if($summary['next_invoice']['credit'] > 0)
+Next invoice: {{ $summary['next_invoice']['date']->format('M j, Y') }} &middot; {{ \App\Support\Money::format($summary['next_invoice']['amount']) }} &middot; Estimated amount due after credit: {{ \App\Support\Money::format($summary['next_invoice']['due']) }}
+@else
+Your next invoice is expected on {{ $summary['next_invoice']['date']->format('M j, Y') }} for {{ \App\Support\Money::format($summary['next_invoice']['amount']) }}.
+@endif
+</div>
+@endif
+</div>@endforeach<small class="text-muted d-block mt-3">Larger payments may be sent at any time and 100% of the extra goes toward principal balance or next invoice. Additional payments can be made at any time; there are no pre-payment penalties.</small></div>@endif
 @foreach($planSummaries as $summary)
 @include('property.card',['propertyPlan'=>$summary['plan'],'admin'=>false])
 @endforeach

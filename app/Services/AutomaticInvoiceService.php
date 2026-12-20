@@ -128,6 +128,18 @@ class AutomaticInvoiceService
             });
     }
 
+    public function nextPreview(PaymentPlan $plan): ?array
+    {
+        $date = $this->nextDate($plan);
+        if ($date === null) return null;
+        $terms = $this->termsFor($plan, $date);
+        $principal = $this->invoices->uninvoicedPrincipal($plan);
+        if ($terms === null || $principal <= 0 || $terms->scheduled_payment_amount <= 0) return null;
+        $amount = min((int) $terms->scheduled_payment_amount, $principal) + (int) $terms->monthly_service_fee;
+        $credit = min($amount, max(0, app(FinancialBalanceService::class)->clientCredit($plan)));
+        return ['date'=>$date, 'amount'=>$amount, 'credit'=>$credit, 'due'=>$amount - $credit];
+    }
+
     public function nextDate(PaymentPlan $plan, ?Carbon $from = null): ?Carbon
     {
         if ($plan->status !== 'active') {

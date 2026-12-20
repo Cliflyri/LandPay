@@ -46,7 +46,7 @@ $accountBalance = $amountDue;
 $oldestDue = $open->first();
 
   $status=$this->status($amountDue,$oldestDue?->due_date,$accountCredit);
-  $planSummaries=$plans->map(function(PaymentPlan $plan){$terms=$plan->currentBillingTerms;$monthly=($terms?->scheduled_payment_amount??$plan->customary_monthly_payment)+($terms?->monthly_service_fee??$plan->monthly_service_fee);return ['plan'=>$plan,'monthly_payment'=>$monthly];});
+  $planSummaries=$plans->map(function(PaymentPlan $plan){$terms=$plan->currentBillingTerms;$monthly=($terms?->scheduled_payment_amount??$plan->customary_monthly_payment)+($terms?->monthly_service_fee??$plan->monthly_service_fee);return ['plan'=>$plan,'monthly_payment'=>$monthly,'next_invoice'=>app(\App\Services\AutomaticInvoiceService::class)->nextPreview($plan)];});
   $paymentQuery=Payment::query()->whereHas('financialTransaction',fn($q)=>$q->whereIn('payment_plan_id',$planIds))->whereDoesntHave('financialTransaction.reversedBy');
   $payments=(clone $paymentQuery)->with('financialTransaction.paymentPlan')->newestFirst()->limit(3)->get();
   $pendingPaymentIntents=ClientPaymentIntent::query()->where('client_id',$account->client_id)->where('status','announced')->whereHas('adminNotice',fn($notice)=>$notice->whereNull('dismissed_at'))->with('paymentPlan')->latest()->get();

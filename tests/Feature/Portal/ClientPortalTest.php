@@ -244,6 +244,38 @@ class ClientPortalTest extends TestCase
         Notification::assertSentTo($account,ResetPassword::class);
         $this->post(route('portal.password.email'),['email'=>'missing@example.com'])->assertSessionHas('status');
     }
+    public function test_next_invoice_preview_uses_schedule_credit_and_remaining_principal(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-20'));
+        [$admin,$client,$plan] = $this->records('NEXT');
+        $plan->update(['first_scheduled_invoice_date'=>'2027-01-03']);
+        \App\Models\PaymentPlanBillingTerm::create(['payment_plan_id'=>$plan->id,
+            'invoice_day'=>3,'due_days_after_issue'=>5,'scheduled_payment_amount'=>10000,
+            'monthly_service_fee'=>1500,'effective_from'=>'2026-08-01','created_by_user_id'=>$admin->id]);
+        $principal = 100000; $credit = 0;
+        $this->partialMock(\App\Services\FinancialBalanceService::class, function ($mock) use (&$principal, &$credit) {
+            $mock->shouldReceive('contractBalance')->andReturnUsing(function () use (&$principal) { return $principal; });
+            $mock->shouldReceive('clientCredit')->andReturnUsing(function () use (&$credit) { return $credit; });
+        });
+        $account=PortalAccount::create(['client_id'=>$client->id,'email'=>$client->email,'password'=>'password','enabled'=>true]);
+        $this->actingAs($account,'client')->get(route('portal.dashboard'))->assertOk()
+            ->assertSee('Your next invoice is expected on Jan 3, 2027 for $115.00.');
+        $credit=5000;
+        $this->get(route('portal.dashboard'))->assertOk()->assertSee('Next invoice: Jan 3, 2027')
+            ->assertSee('Estimated amount due after credit: $65.00');
+        $service=app(\App\Services\AutomaticInvoiceService::class);
+        $principal=2000;
+        $preview=$service->nextPreview($plan->fresh());
+        $this->assertSame(3500,$preview['amount']);
+        $this->assertSame(0,$preview['due']);
+        $principal=0;
+        $this->assertNull($service->nextPreview($plan->fresh()));
+        $principal=100000;
+        $plan->update(['status'=>'paused']);
+        $this->assertNull($service->nextPreview($plan->fresh()));
+        $this->assertDatabaseCount('invoices',0);
+    }
+
     private function records(string $suffix, ?User $admin=null): array
     {
         $admin ??= User::factory()->create();
