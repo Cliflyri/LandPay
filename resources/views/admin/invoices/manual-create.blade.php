@@ -35,7 +35,7 @@
 <div class="row g-4 mt-2"><div class="col-lg-8">
 <form class="admin-next-card" method="post" action="{{ route('admin.plans.invoices.manual.preview',$plan) }}">@csrf
 <section class="bg-light border rounded p-3 mb-4" aria-labelledby="invoice-information">
-<h2 id="invoice-information" class="h5">Information <small class="text-muted fw-normal">? admin reference only</small></h2>
+<h2 id="invoice-information" class="h5">Information <small class="text-muted fw-normal">&middot; admin reference only</small></h2>
 <div class="row g-3 mb-3">
 <div class="col-md-4"><strong>Plan payment</strong><div>{{ \App\Support\Money::format((int)$plan->customary_monthly_payment) }}</div></div>
 <div class="col-md-4"><strong>Plan service fee</strong><div>{{ \App\Support\Money::format($serviceFee) }}</div><small class="text-muted">Not automatically added; add a fee line below if needed.</small></div>
