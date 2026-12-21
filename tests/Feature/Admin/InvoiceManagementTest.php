@@ -206,7 +206,7 @@ class InvoiceManagementTest extends TestCase
         $response = $this->post(route('admin.plans.invoices.manual.store', $plan), $data);
         $invoice = Invoice::query()->sole();
         $response->assertRedirect(route('admin.invoices.show', $invoice));
-        $this->assertMatchesRegularExpression('/^M'.$plan->id.'-260815-[A-Z]{2}$/', $invoice->invoice_number);
+        $this->assertMatchesRegularExpression('/^M'.$plan->id.'-260815-[A-Z0-9]{2}$/', $invoice->invoice_number);
         $this->assertSame('manual', $invoice->generation_source);
         $this->assertNull($invoice->period_start);
         $this->assertNull($invoice->period_end);
@@ -223,6 +223,25 @@ class InvoiceManagementTest extends TestCase
             'payment_plan_id' => $plan->id,
             'invoice_number' => 'INV-'.$plan->id.'-202609',
         ]);
+    }
+
+    public function test_manual_invoice_due_date_override_is_previewed_saved_and_validated(): void
+    {
+        [$user, $plan] = $this->activePlan();
+        $this->actingAs($user);
+        $data = ['issue_date'=>'2026-08-15','due_date'=>'2026-09-10','due_date_manual'=>'1',
+            'items'=>[['type'=>'fee','description'=>'Document fee','amount'=>'10.00']]];
+        $this->post(route('admin.plans.invoices.manual.preview',$plan),$data)->assertOk()
+            ->assertViewHas('preview',fn ($preview) => $preview['due_date']->toDateString() === '2026-09-10')
+            ->assertSee('Use default terms');
+        foreach (['preview','store'] as $action) {
+            $this->post(route('admin.plans.invoices.manual.'.$action,$plan),
+                array_replace($data,['due_date'=>'2026-08-14']))->assertSessionHasErrors('due_date');
+        }
+        $this->assertDatabaseCount('invoices',0);
+        $this->post(route('admin.plans.invoices.manual.store',$plan),$data)->assertSessionHasNoErrors();
+        $this->assertSame('2026-09-10',Invoice::sole()->due_date->toDateString());
+        $this->assertSame(5,(int)$plan->currentBillingTerms->due_days_after_issue);
     }
 
     public function test_account_credit_modal_previews_allocation_and_rejects_stale_confirmation(): void

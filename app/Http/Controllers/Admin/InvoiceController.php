@@ -96,7 +96,7 @@ class InvoiceController extends Controller
     {
         $data = $this->validateManualInvoice($request);
         $preview = $this->manualPreviewValues($plan, $data);
-        $invoice = $this->manualInvoices->issue($plan, $request->user(), $data['issue_date'], $preview['items']);
+        $invoice = $this->manualInvoices->issue($plan, $request->user(), $data['issue_date'], $preview['items'], $preview['due_date']);
 
         $message = 'Invoice issued successfully.';
         if ($request->boolean('send_sms')) { $delivery = $this->invoiceSms->sendInvoiceCreated($invoice, $request->user()); $message .= ' SMS sent to '.$delivery->recipient_phone.'.'; }
@@ -153,6 +153,8 @@ $primaryClientName = $primaryClient?->organization_name
     {
         return $request->validate([
             'issue_date' => ['required', 'date'],
+            'due_date' => ['nullable', 'date', 'after_or_equal:issue_date'],
+            'due_date_manual' => ['nullable', 'boolean'],
             'send_sms' => ['nullable', 'boolean'],
             'items' => ['required', 'array', 'min:1', 'max:20'],
             'items.*.type' => ['required', 'in:principal,fee,other'],
@@ -345,7 +347,7 @@ $primaryClientName = $primaryClient?->organization_name
 
         return [
             'issue_date' => $issueDate,
-            'due_date' => $issueDate->copy()->addDays((int) $terms->due_days_after_issue),
+            'due_date' => !empty($data['due_date']) ? Carbon::parse($data['due_date']) : $issueDate->copy()->addDays((int) $terms->due_days_after_issue),
             'items' => $items,
             'principal' => $principal,
             'total' => collect($items)->sum('amount'),

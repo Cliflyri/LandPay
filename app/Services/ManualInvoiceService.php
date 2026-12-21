@@ -30,9 +30,9 @@ class ManualInvoiceService
     ) {}
 
     /** @param array<int, array{type: string, description: string, amount: int}> $items */
-    public function issue(PaymentPlan $plan, User $actor, DateTimeInterface|string $issueDate, array $items): Invoice
+    public function issue(PaymentPlan $plan, User $actor, DateTimeInterface|string $issueDate, array $items, DateTimeInterface|string|null $dueDate = null): Invoice
     {
-        return DB::transaction(function () use ($plan, $actor, $issueDate, $items): Invoice {
+        return DB::transaction(function () use ($plan, $actor, $issueDate, $items, $dueDate): Invoice {
             $lockedPlan = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
             if (! in_array($lockedPlan->status, ['active', 'paused'], true)) {
                 throw ValidationException::withMessages(['payment_plan' => 'Only an active or paused payment plan may receive an invoice.']);
@@ -50,6 +50,10 @@ class ManualInvoiceService
                 ->latest('effective_from')
                 ->first() ?? $lockedPlan->currentBillingTerms()->firstOrFail();
             $issue = Carbon::parse($issueDate);
+            $due = $dueDate === null ? $issue->copy()->addDays((int) $terms->due_days_after_issue) : Carbon::parse($dueDate);
+            if ($due->lt($issue)) {
+                throw ValidationException::withMessages(['due_date'=>'The due date must be on or after the invoice date.']);
+            }
             do {
                 $invoiceNumber = 'M'.$lockedPlan->id.'-'.$issue->format('ymd').'-'.Str::upper(Str::random(2));
             } while (Invoice::query()->where('invoice_number', $invoiceNumber)->exists());
@@ -61,7 +65,7 @@ class ManualInvoiceService
                 'period_start' => null,
                 'period_end' => null,
                 'issue_date' => $issue,
-                'due_date' => $issue->copy()->addDays((int) $terms->due_days_after_issue),
+                'due_date' => $due,
                 'status' => InvoiceStatus::Issued,
                 'issued_at' => now(),
                 'created_by_user_id' => $actor->id,
