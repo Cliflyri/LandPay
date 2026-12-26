@@ -10,7 +10,7 @@
 .tithe-ledger tr.tithe-closed:nth-child(even)>td{background:#e4e6e8}
 </style>
 <section class="admin-section"><div class="container-fluid dashboard-container">
-<div class="admin-heading"><div><span class="eyebrow eyebrow-dark">Stewardship ? 10%</span><h1>Tithing Ledger</h1><p class="mb-0">Qualifying income received, with processing fees and property taxes excluded.</p></div>
+<div class="admin-heading"><div><span class="eyebrow eyebrow-dark">Stewardship &middot; 10%</span><h1>Tithing Ledger</h1><p class="mb-0">Qualifying income received, with processing fees and property taxes excluded.</p></div>
 <div class="d-flex gap-2"><a class="btn btn-outline-brand" href="{{ route('admin.actions.index') }}">Admin Actions</a>
 @if($summary['started'])<button class="btn btn-sun" data-bs-toggle="modal" data-bs-target="#record-tithe">Record Tithe</button>@endif</div></div>
 @if(session('success'))<div class="alert alert-success" role="status">{{ session('success') }}</div>@endif
