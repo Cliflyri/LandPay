@@ -74,6 +74,7 @@ $nextPayableInvoice=$plan->invoices->filter(fn($candidate)=>in_array($plan->stat
         <a class="btn btn-brand" href="{{ route('admin.plans.payments.create',$plan) }}">Record payment</a>
         @if($nextPayableInvoice)<button class="btn btn-brand" type="button" data-bs-toggle="modal" data-bs-target="#pay-invoice-full-{{$nextPayableInvoice->id}}-plan">Pay invoice in full</button>@endif
         @endif
+        <button class="btn btn-outline-brand" type="button" data-bs-toggle="modal" data-bs-target="#sale-completion-{{ $plan->id }}">Adjust completion date</button>
         <a class="btn btn-brand" href="{{ route('admin.plans.edit',$plan) }}">Edit plan</a>
         <a class="btn btn-outline-brand" href="{{ route('admin.dashboard') }}">Back to dashboard</a>
     </div>
@@ -487,4 +488,5 @@ $nextPayableInvoice=$plan->invoices->filter(fn($candidate)=>in_array($plan->stat
 </form></div></div></div>
 @endif
 @include('admin.plans.partials.apply-account-credit-modal')
+@include('admin.reports.partials.sale-completion-modal', ['sale'=>app(\App\Services\CompletedSalesService::class)->row($plan)])
 @endsection

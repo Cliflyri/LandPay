@@ -5,7 +5,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 class AdminReminder extends Model{
  use HasPublicUuid;
- public const DESTINATIONS=['notification_only'=>'Notification only','contracts_report'=>'Contracts Report'];
+ public const DESTINATIONS=['notification_only'=>'Notification only','contracts_report'=>'Contracts Report','completed_sales_report'=>'Completed Sales by Year'];
  protected $attributes=['destination'=>'notification_only','recurrence_type'=>'monthly'];
  protected $guarded=['id'];
  protected function casts():array{return ['active'=>'boolean','send_email'=>'boolean'];}
@@ -30,7 +30,7 @@ class AdminReminder extends Model{
  }
  public function occurrences():HasMany{return $this->hasMany(AdminReminderOccurrence::class);}
  public function destinationUrl():?string{
-  return match($this->destination){'notification_only'=>null,'contracts_report'=>route('admin.reports.show',['report'=>'contracts']),default=>route('admin.dashboard')};
+  return match($this->destination){'notification_only'=>null,'completed_sales_report'=>route('admin.reports.completed-sales'),'contracts_report'=>route('admin.reports.show',['report'=>'contracts']),default=>route('admin.dashboard')};
  }
  public function destinationLabel():string{return self::DESTINATIONS[$this->destination]??'Admin Dashboard';}
 }

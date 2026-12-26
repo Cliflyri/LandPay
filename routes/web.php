@@ -226,6 +226,9 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->group(function (
     Route::get('notices', [AdminNoticeController::class, 'index'])->name('notices.index');
     Route::post('notices/{notice}/dismiss', [AdminNoticeController::class, 'dismiss'])->name('notices.dismiss');
     Route::get('dashboard/status', [DashboardController::class, 'status'])->name('dashboard.status');
+    Route::get('reports/completed-sales', [\App\Http\Controllers\Admin\CompletedSalesController::class,'index'])->name('reports.completed-sales');
+    Route::get('reports/completed-sales/export', [\App\Http\Controllers\Admin\CompletedSalesController::class,'export'])->name('reports.completed-sales.export');
+    Route::post('plans/{plan}/sale-completion', [\App\Http\Controllers\Admin\CompletedSalesController::class,'update'])->name('sale-completion.update');
     Route::get('reports/{report?}', [ReportController::class, 'show'])->name('reports.show');
     Route::get('reports/{report}/export', [ReportController::class, 'export'])->name('reports.export');
     Route::resource('messages/announcements', \App\Http\Controllers\Admin\ClientAnnouncementController::class)->names('announcements')->except(['destroy']);
