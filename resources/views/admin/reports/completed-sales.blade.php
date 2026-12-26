@@ -3,13 +3,13 @@
 @section('body_class','admin-page')
 @section('content')
 <section class="admin-section report-page"><div class="container-fluid dashboard-container">
-<div class="admin-heading d-flex flex-wrap justify-content-between align-items-end gap-3"><div><span class="eyebrow eyebrow-dark">Reports</span><h1>Completed Sales by Year</h1><p>Effective sale completion year: <strong>{{ $year }}</strong> ? <strong>{{ $count }}</strong> completed {{ $count===1 ? 'sale' : 'sales' }}</p></div>
+<div class="admin-heading d-flex flex-wrap justify-content-between align-items-end gap-3"><div><span class="eyebrow eyebrow-dark">Reports</span><h1>Completed Sales by Year</h1><p>Effective sale completion year: <strong>{{ $year }}</strong> • <strong>{{ $count }}</strong> completed {{ $count===1 ? 'sale' : 'sales' }}</p></div>
 <div class="d-flex flex-wrap gap-2 report-actions"><a class="btn btn-outline-brand" href="{{ route('admin.reports.show') }}">All Reports</a><a class="btn btn-outline-brand" href="{{ route('admin.reports.completed-sales.export',['year'=>$year]) }}">Export CSV</a>
 @if($printing)<button class="btn btn-brand" onclick="window.print()">Print report</button>@else<a class="btn btn-brand" href="{{ route('admin.reports.completed-sales',['year'=>$year,'print'=>1]) }}" target="_blank" rel="noopener">Print report</a>@endif</div></div>
 @if(session('success'))<div class="alert alert-success report-actions">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="alert alert-danger report-actions">{{ $errors->first() }}</div>@endif
 <form class="admin-next-card report-filter-card d-flex align-items-end flex-wrap gap-3 my-4"><div><label class="form-label" for="sales-year">Completion year</label><select class="form-select" name="year" id="sales-year">@foreach($years as $option)<option value="{{ $option }}" @selected($option===$year)>{{ $option }}</option>@endforeach</select></div><button class="btn btn-brand">Show year</button><span class="text-muted">Closing paperwork may still be in progress.</span></form>
-@foreach(['completed'=>'Completed sales ? '.$year,'deferred'=>'Deferred ? date pending (all years)','review'=>'Completion date needs review (all years)','excluded'=>'Not a completed sale (all years)'] as $section=>$heading)
+@foreach(['completed'=>'Completed sales • '.$year,'deferred'=>'Deferred • date pending (all years)','review'=>'Completion date needs review (all years)','excluded'=>'Not a completed sale (all years)'] as $section=>$heading)
 @if($section==='excluded' && $printing)@continue @endif
 <h2 class="h4 mt-4">{{ $heading }}</h2>
 @if($section==='deferred')<p class="text-muted small">Awaiting outside obligations or a known completion date. Not included in the yearly count.</p>@elseif($section==='review')<p class="text-muted small">Confirm a completion date, defer, or exclude these plans. Not included in the yearly count.</p>@endif
