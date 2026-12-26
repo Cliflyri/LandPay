@@ -33,6 +33,9 @@
         </div>
     </div>
 
+    @if($tithing['due'])
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status"><div><strong>Tithes ready for review</strong> ? {{ \App\Support\Money::format($tithing['balance']) }} available to record.</div><a class="btn btn-sm btn-outline-brand" href="{{ route('admin.tithing.index') }}">Review / Record Tithe</a></div>
+    @endif
     @include('admin.partials.dashboard-reminders')
     @include('admin.partials.dashboard-notices')
     @include('closing.notices')

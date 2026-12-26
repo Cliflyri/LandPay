@@ -154,6 +154,11 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->group(function (
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::post('formatting-preview', FormattingPreviewController::class)->name('formatting-preview');
     Route::get('actions', AdminActionController::class)->name('actions.index');
+    Route::get('actions/tithing', [\App\Http\Controllers\Admin\TithingController::class,'index'])->name('tithing.index');
+    Route::post('actions/tithing/start', [\App\Http\Controllers\Admin\TithingController::class,'start'])->name('tithing.start');
+    Route::post('actions/tithing', [\App\Http\Controllers\Admin\TithingController::class,'store'])->name('tithing.store');
+    Route::post('actions/tithing/{entry}/review', [\App\Http\Controllers\Admin\TithingController::class,'review'])->whereNumber('entry')->name('tithing.review');
+
     Route::post('actions/database-backup', \App\Http\Controllers\Admin\DatabaseBackupController::class)->middleware('throttle:3,1')->name('database-backup.download');
     Route::post('actions/import-landinvest/connection', [\App\Integrations\LandInvest\ConnectionController::class, 'update'])->middleware('throttle:5,1')->name('landinvest.connection');
     Route::get('actions/import-landinvest', [\App\Integrations\LandInvest\ImportController::class, 'show'])->name('landinvest.import');

@@ -66,7 +66,7 @@ class DashboardController extends Controller
             fn (array $row) => ((int) $row['ready_to_close'] * 4) + ((int) $row['closing_eligible'] * 2) + (int) $row['plan']->accelerated_testing_mode
         )->values());
 
-        return view('admin.dashboard', [
+        return view('admin.dashboard', ['tithing'=>app(\App\Services\TithingService::class)->summary(),
             'closingFollowUps' => app(\App\Services\ClosingWorkflowService::class)->followUpNotices(),
             'closingNotices' => app(\App\Services\ClosingWorkflowService::class)->notices($request->user()->id),
             'clientCount' => Client::query()->whereNull('archived_at')->count(),
