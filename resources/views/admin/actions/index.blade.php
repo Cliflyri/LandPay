@@ -4,7 +4,12 @@
 @section('content')
 <section class='admin-section'><div class='container-fluid dashboard-container'>
 <div class='admin-heading'><div><span class='eyebrow eyebrow-dark'>Administration</span><h1>Admin Actions</h1><p class='mb-0'>Create records, communicate with clients, and manage occasional workflows.</p></div></div>
-<div class="admin-next-card mb-4" style="border-top:3px solid #c9a34b"><span class="eyebrow eyebrow-dark">Stewardship</span><h3>Tithing</h3><p><strong class="h3">{{ \App\Support\Money::format($tithing['balance']) }}</strong> available to record</p><a class="btn btn-brand" href="{{ route('admin.tithing.index') }}">Open Tithing Ledger</a>@if(!$tithing['started'])<small class="ms-2 text-muted">Tracking has not started.</small>@endif</div>
+<div class="admin-next-card mb-4" style="border-top:3px solid #c9a34b"><span class="eyebrow eyebrow-dark">Stewardship</span><h3>Tithing</h3><p><strong class="h3">{{ \App\Support\Money::format($tithing['balance']) }}</strong> available to record</p><div class="d-flex flex-wrap align-items-center gap-3 py-2">
+@if($tithing['started'])<button type="button" class="btn btn-sun px-4 py-2" data-bs-toggle="modal" data-bs-target="#record-tithe">Record Tithe</button>@endif
+<a class="btn btn-brand" href="{{ route('admin.tithing.index') }}">Open Tithing Ledger</a>
+@if(!$tithing['started'])<small class="text-muted">Tracking has not started.</small>@endif
+</div></div>
+@if($tithing['started'])@include('admin.tithing.record-modal', ['summary'=>$tithing])@endif
 <h2 class='h4 mt-4'>Create</h2><div class='row g-4'>
 <div class='col-md-6'><div class='admin-next-card h-100'><h3>Charge Customer</h3><p>Take a card payment over the phone, apply it to a plan or invoice, and email a LandPay receipt.</p><div class="d-flex flex-wrap gap-2"><a class='btn btn-brand' href="{{route('admin.take-payment.create')}}">Charge Customer</a><a class="btn btn-outline-brand bg-white" href="{{ route('admin.public-payments.index') }}">View Public Payments</a></div></div></div>
 <div class='col-md-6'><div class='admin-next-card h-100'><h3>New contract setup</h3><p>Create a client and payment plan through the guided setup.</p><a class='btn btn-brand' href={{route('admin.contract-setups.create')}}>Start contract setup</a></div></div>

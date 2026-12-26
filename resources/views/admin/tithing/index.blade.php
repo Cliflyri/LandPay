@@ -11,8 +11,10 @@
 </style>
 <section class="admin-section"><div class="container-fluid dashboard-container">
 <div class="admin-heading"><div><span class="eyebrow eyebrow-dark">Stewardship &middot; 10%</span><h1>Tithing Ledger</h1><p class="mb-0">Qualifying income received, with processing fees and property taxes excluded.</p></div>
-<div class="d-flex gap-2"><a class="btn btn-outline-brand" href="{{ route('admin.actions.index') }}">Admin Actions</a>
-@if($summary['started'])<button class="btn btn-sun" data-bs-toggle="modal" data-bs-target="#record-tithe">Record Tithe</button>@endif</div></div>
+<div class="d-flex flex-wrap align-items-center gap-3 py-3 w-100">
+@if($summary['started'])<button type="button" class="btn btn-sun px-4 py-2" data-bs-toggle="modal" data-bs-target="#record-tithe">Record Tithe</button>@endif
+<a class="btn btn-outline-brand ms-auto" href="{{ route('admin.actions.index') }}">Admin Actions</a>
+</div></div>
 @if(session('success'))<div class="alert alert-success" role="status">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="alert alert-danger" role="alert">{{ $errors->first() }}</div>@endif
 @if(!$summary['started'])
@@ -43,15 +45,7 @@
 @forelse($records as $record)<tr><td>{{ $record->created_at }}</td><td class="text-end">{{ \App\Support\Money::format($record->amount) }}</td><td class="text-end">{{ \App\Support\Money::format(max(0,$record->amount-$record->balance_before)) }}</td><td class="text-end">{{ \App\Support\Money::format($record->balance_after) }}</td><td>{{ $record->note }}</td></tr>
 @empty<tr><td colspan="5" class="text-center text-muted p-4">No tithes recorded yet.</td></tr>@endforelse
 </tbody></table></div><div class="mt-3">{{ $records->links() }}</div>
-<div class="modal fade" id="record-tithe" tabindex="-1" aria-labelledby="record-tithe-title" aria-hidden="true"><div class="modal-dialog"><div class="modal-content">
-<form method="post" action="{{ route('admin.tithing.store') }}">@csrf
-<input type="hidden" name="submission_key" value="{{ old('submission_key', (string)\Illuminate\Support\Str::uuid()) }}">
-<div class="modal-header"><h2 class="modal-title h5" id="record-tithe-title">Record Tithe</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-<div class="modal-body"><label class="form-label" for="tithe-amount">Amount</label><input id="tithe-amount" name="amount" type="number" min="0.01" step="0.01" required class="form-control" value="{{ old('amount',number_format($summary['balance']/100,2,'.','')) }}">
-<p class="small text-muted mt-2">Available: {{ \App\Support\Money::format($summary['balance']) }}. A smaller recording leaves the remainder. An excess amount is saved as additional giving and resets outstanding to $0.</p>
-<label class="form-label" for="tithe-note">Note / recipient (optional)</label><textarea class="form-control" id="tithe-note" name="note" maxlength="1000">{{ old('note') }}</textarea></div>
-<div class="modal-footer"><button type="button" class="btn btn-outline-brand" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" @disabled($summary['pending']>0)>Record Tithe</button></div></form>
-</div></div></div>
+@include('admin.tithing.record-modal')
 @endif
 </div></section>
 @endsection
