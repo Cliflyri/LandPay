@@ -89,6 +89,16 @@ $labels = ['needed'=>'Action needed','draft'=>'Draft saved','submitted'=>'Awaiti
         <summary>2. Complete and Sign Required Forms <span class="closing-status {{ $closing->forms_status }}">{{ $formsSummary }}</span> @if(in_array($closing->forms_status,['complete','not_required']))<button type="button" class="btn btn-sm btn-outline-secondary" data-closing-reopen="closing-reopen-forms">Reopen</button>@endif</summary>
         <div class="closing-step-content">
             <p>{{ $closing->released_at ? 'Signing packet released '.$closing->released_at->format('M j, Y g:i A').'.' : 'Signing forms remain private until you release the final packet.' }}</p>
+            @if($closing->released_at)
+                @php
+                $signingDownload = $closing->events()->where('action', 'Signing download requested')
+                    ->whereIn('context->document_id', $closing->documents->where('kind', 'signing')->pluck('id'))
+                    ->where('created_at', '>=', $closing->released_at)->reorder('id', 'desc')->first();
+                @endphp
+                @if($signingDownload)
+                    <p class="small text-muted" data-signing-download>Download requested by {{ $signingDownload->context['client_name'] }} on {{ $signingDownload->created_at->format('M j, Y g:i A') }}.</p>
+                @endif
+            @endif
             @if($closing->forms_status === 'submitted')<div class="alert alert-info">Client reports mailing originals. Confirm receipt and acceptance before completing this step.</div>@endif
             <details id="closing-admin-packet" class="mb-3" @if(!$closing->released_at || $formsReopened) open @endif>
                 <summary>Signing packet files and instructions</summary>

@@ -441,6 +441,15 @@ class ClosingController extends Controller
             ]);
         }
 
+        if ($request->routeIs('portal.*') && $document->kind === 'signing' && ! $request->session()->has('portal_impersonation')) {
+            $account = $request->user('client');
+            $this->workflow->log($closing, 'Signing download requested', [
+                'document_id' => $document->id,
+                'name' => $document->name,
+                'client_name' => $account->displayName(),
+            ], null, $account->client_id);
+        }
+
         return Storage::disk('local')->download($document->path, $document->name, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 

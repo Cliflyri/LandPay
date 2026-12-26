@@ -878,6 +878,40 @@ class ClosingWorkflowTest extends TestCase
         $this->post(route('portal.closing.messages', $plan), ['body' => 'Former member'])->assertNotFound();
     }
 
+    public function test_signing_download_request_is_shown_only_for_current_client_packet(): void
+    {
+        Storage::fake('local');
+        [$admin, $client, $plan, $account] = $this->records('DOWNLOAD');
+        $closing = app(ClosingWorkflowService::class)->closing($plan);
+        $closing->update(['status' => 'active', 'released_at' => now()]);
+        $document = $closing->documents()->create(['kind' => 'signing', 'name' => 'forms.pdf', 'path' => 'closing/forms.pdf']);
+        $url = route('portal.closing.documents.download', [$plan, $document]);
+
+        $this->actingAs($account, 'client')->get($url)->assertNotFound();
+        Storage::disk('local')->put($document->path, 'private');
+        $this->actingAs($admin, 'web')->get(route('admin.closing.documents.download', [$plan, $document]))->assertOk();
+        $this->actingAs($account, 'client')->withSession(['portal_impersonation' => ['client_name' => 'Example']])
+            ->get($url)->assertOk();
+        session()->forget('portal_impersonation');
+        $this->assertSame(0, $closing->events()->where('action', 'Signing download requested')->count());
+        $closing->refresh();
+
+        $this->get($url)->assertDownload('forms.pdf');
+        $event = $closing->events()->where('action', 'Signing download requested')->sole();
+        $this->assertSame($client->id, $event->client_id);
+        $this->assertSame($document->id, $event->context['document_id']);
+        $this->assertSame($account->displayName(), $event->context['client_name']);
+        $this->assertSame($closing->version, $closing->fresh()->version);
+        $this->actingAs($admin, 'web')->get(route('admin.plans.show', $plan))->assertOk()
+            ->assertSee('data-signing-download', false)
+            ->assertSee('Download requested by '.$account->displayName().' on '.$event->created_at->format('M j, Y g:i A').'.');
+
+        $document->delete();
+        $closing->documents()->create(['kind' => 'signing', 'name' => 'replacement.pdf', 'path' => 'closing/replacement.pdf']);
+        $this->get(route('admin.plans.show', $plan))->assertOk()->assertDontSee('data-signing-download', false);
+        $this->assertSame(1, $closing->events()->where('action', 'Signing download requested')->count());
+    }
+
     public function test_private_downloads_and_impersonation_cannot_bypass_access_checks(): void
     {
         Storage::fake('local');
