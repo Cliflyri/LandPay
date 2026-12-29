@@ -55,9 +55,10 @@ class Payment extends Model
         return $this->hasMany(EmailDelivery::class);
     }
 
-    public function publicPayment(): HasOne
+    public function publicPayment(): \Illuminate\Database\Eloquent\Relations\HasOneThrough
     {
-        return $this->hasOne(PublicPayment::class);
+        return $this->hasOneThrough(PublicPayment::class, PublicPaymentApplication::class,
+            'payment_id', 'id', 'id', 'public_payment_id');
     }
 
     public function clientPaymentIntent(): HasOne

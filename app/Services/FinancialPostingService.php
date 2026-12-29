@@ -73,7 +73,11 @@ class FinancialPostingService
             ]);
 
             $resolvedEffects = $effects instanceof Closure ? $effects($transaction) : $effects;
-            $this->validateEffects($lockedPlan, $type, $grossAmount, $invoice, $resolvedEffects);
+            $feeOnly = $grossAmount > 0 && (
+                ($type === FinancialTransactionType::Payment && ($metadata['processing_fee_amount'] ?? null) === $grossAmount)
+                || ($type === FinancialTransactionType::Reversal && (int) ($reversalOf?->metadata['processing_fee_amount'] ?? 0) === $grossAmount && !$reversalOf->effects()->exists())
+            );
+            $this->validateEffects($lockedPlan, $type, $grossAmount, $invoice, $resolvedEffects, $feeOnly);
 
             foreach ($resolvedEffects as $effect) {
                 TransactionEffect::query()->create([
@@ -109,9 +113,9 @@ class FinancialPostingService
     }
 
     /** @param array<int, PostingEffect> $effects */
-    private function validateEffects(PaymentPlan $plan, FinancialTransactionType $type, int $grossAmount, ?Invoice $invoice, array $effects): void
+    private function validateEffects(PaymentPlan $plan, FinancialTransactionType $type, int $grossAmount, ?Invoice $invoice, array $effects, bool $feeOnly = false): void
     {
-        if ($effects === [] && ! ($grossAmount === 0 && in_array($type, [FinancialTransactionType::RecurringFee, FinancialTransactionType::Adjustment], true))) {
+        if ($effects === [] && !$feeOnly && ! ($grossAmount === 0 && in_array($type, [FinancialTransactionType::RecurringFee, FinancialTransactionType::Adjustment], true))) {
             throw ValidationException::withMessages(['effects' => 'At least one financial effect is required.']);
         }
 

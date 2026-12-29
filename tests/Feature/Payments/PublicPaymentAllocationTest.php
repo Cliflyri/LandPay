@@ -42,7 +42,7 @@ class PublicPaymentAllocationTest extends TestCase
     private function applyPayment(PublicPayment $p, PaymentPlan $plan, Client $client, array $extra = [])
     {
         return $this->post(route('admin.public-payments.apply.store', $p),
-            array_replace(['plan'=>$plan->id, 'client_id'=>$client->id, 'overpayment_disposition'=>'principal', 'confirm'=>'1'], $extra));
+            array_replace(['plan'=>$plan->id, 'client_id'=>$client->id, 'overpayment_disposition'=>'principal', 'confirm'=>'1', 'amount'=>number_format($p->base_amount/100, 2, '.', ''), 'request_key'=>$p->uuid], $extra));
     }
 
     private function refund(PublicPayment $p, string $status): array
@@ -334,6 +334,112 @@ class PublicPaymentAllocationTest extends TestCase
             ->assertDontSee('Dismiss notice');
         $this->assertSame('received', $payment->fresh()->status);
         Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+    }
+
+    public function test_partial_applications_split_across_plans_without_duplicate_fees_or_charges(): void
+    {
+        [$p, $admin, $plan, $client, $invoice] = $this->setupPayment();
+        [, $second, $secondInvoice] = $this->activePlanWithInvoice();
+        $second->memberships()->update(['client_id'=>$client->id]);
+        $balances = app(FinancialBalanceService::class);
+        $before = [$balances->invoiceBalance($invoice), $balances->invoiceBalance($secondInvoice)];
+        $firstKey = (string) Str::uuid();
+        $this->applyPayment($p, $plan, $client, ['amount'=>'60.00', 'request_key'=>$firstKey])->assertSessionHasNoErrors();
+        $this->applyPayment($p, $plan, $client, ['amount'=>'60.00', 'request_key'=>$firstKey])->assertSessionHasNoErrors();
+        $this->assertSame(4000, $p->remainingAmount());
+        $this->get(route('admin.public-payments.show', $p))->assertOk()->assertSee('Apply remaining funds')->assertSee('$40.00');
+        $this->applyPayment($p, $second, $client, ['amount'=>'40.01', 'request_key'=>(string) Str::uuid()])->assertSessionHasErrors('amount');
+        $this->applyPayment($p, $second, $client, ['amount'=>'40.00', 'request_key'=>(string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->assertSame(0, $p->remainingAmount());
+        $this->assertSame(2, $p->applications()->count());
+        $this->assertSame(320, (int) $p->applications()->sum('processing_fee_amount'));
+        $this->assertSame([$before[0]-6000, $before[1]-4000], [$balances->invoiceBalance($invoice), $balances->invoiceBalance($secondInvoice)]);
+        foreach ($p->applications as $application) {
+            $this->assertSame($p->id, $application->payment->publicPayment->id);
+            $this->get(route('admin.payments.show', $application->payment))->assertOk()->assertSee('View public payment / refund');
+            $this->post(route('admin.payments.reverse', $application->payment), ['reason'=>'Bypass'])->assertSessionHasErrors('payment');
+        }
+        Mail::assertNothingSent();
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_cancel_allocation_retains_fee_and_can_reapply_without_charging_then_refund_all(): void
+    {
+        [$p, $admin, $plan, $client, $invoice] = $this->setupPayment();
+        [, $second, $secondInvoice] = $this->activePlanWithInvoice();
+        $second->memberships()->update(['client_id'=>$client->id]);
+        $balances = app(FinancialBalanceService::class);
+        $before = [$balances->invoiceBalance($invoice), $balances->invoiceBalance($secondInvoice)];
+        $key = (string) Str::uuid();
+        $this->applyPayment($p, $plan, $client, ['amount'=>'60.00', 'request_key'=>$key])->assertSessionHasNoErrors();
+        $this->applyPayment($p, $second, $client, ['amount'=>'40.00', 'request_key'=>(string) Str::uuid()])->assertSessionHasNoErrors();
+        $application = $p->applications()->oldest('id')->firstOrFail();
+        $cancelUrl = route('admin.public-payments.applications.cancel', [$p, $application]);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests();
+        $this->post($cancelUrl, ['reason'=>'Wrong plan', 'confirm'=>1])->assertSessionHasNoErrors();
+        $this->post($cancelUrl, ['reason'=>'Repeated click', 'confirm'=>1])->assertSessionHasNoErrors();
+        $this->assertSame(6000, $p->remainingAmount());
+        $this->assertSame('Wrong plan', $application->fresh()->cancellation_reason);
+        $this->assertSame(320, (int) $p->applications()->whereNull('canceled_at')->sum('processing_fee_amount'));
+        $this->assertSame([$before[0], $before[1]-4000], [$balances->invoiceBalance($invoice), $balances->invoiceBalance($secondInvoice)]);
+        $this->applyPayment($p, $plan, $client, ['amount'=>'60.00', 'request_key'=>$key])->assertSessionHasNoErrors();
+        $this->assertSame(6000, $p->remainingAmount()); // A replay cannot resurrect a canceled allocation.
+        Http::assertNothingSent();
+        Mail::assertNothingSent();
+        Http::fake(fn () => Http::response(['payment'=>$this->provider($p)]));
+        $this->applyPayment($p, $second, $client, ['amount'=>'60.00', 'request_key'=>(string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->assertSame(0, $p->remainingAmount());
+        $this->assertSame(320, (int) $p->applications()->whereNull('canceled_at')->sum('processing_fee_amount'));
+        $this->get(route('admin.public-payments.show', $p))->assertOk()->assertSee('Wrong plan')->assertSee('Original processing fee retained');
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(fn ($r) => Http::response($r->method() === 'GET' ? ['payment'=>$this->provider($p)] : ['refund'=>$this->refund($p, 'COMPLETED')]));
+        app(PublicPaymentActionService::class)->execute($p->fresh(), 'refund', $admin, 'Full refund');
+        $this->assertSame('refunded', $p->fresh()->status);
+        $this->assertNotNull($p->fresh()->plan_reversed_at);
+        $this->assertSame(0, $p->applications()->whereNull('canceled_at')->count());
+        $this->assertSame($before, [$balances->invoiceBalance($invoice), $balances->invoiceBalance($secondInvoice)]);
+        foreach ($p->applications as $row) $this->assertSame(1, $row->payment->financialTransaction->reversedBy()->count());
+        app(PublicPaymentAllocationService::class)->reverseRefund($p->fresh());
+        $this->assertSame($before, [$balances->invoiceBalance($invoice), $balances->invoiceBalance($secondInvoice)]);
+    }
+
+    public function test_cancel_requires_admin_confirmation_reason_and_ownership_and_blocks_used_credit(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $p->update(['base_amount'=>100000, 'amount'=>100320]);
+        $this->applyPayment($p, $plan, $client, ['overpayment_disposition'=>'next_invoice_credit'])->assertSessionHasNoErrors();
+        $application = $p->applications()->firstOrFail();
+        $url = route('admin.public-payments.applications.cancel', [$p, $application]);
+        $this->post($url, ['confirm'=>1])->assertSessionHasErrors('reason');
+        $this->post($url, ['reason'=>'Wrong plan'])->assertSessionHasErrors('confirm');
+        auth()->logout();
+        $this->post($url, ['reason'=>'Wrong plan', 'confirm'=>1])->assertRedirect('/admin/login');
+        $this->actingAs($admin);
+        $other = $p->replicate(['uuid','payment_id']);
+        $other->uuid = (string) Str::uuid(); $other->provider_payment_id = 'other-payment'; $other->save();
+        $this->post(route('admin.public-payments.applications.cancel', [$other, $application]), ['reason'=>'Wrong plan','confirm'=>1])->assertNotFound();
+        app(MonthlyInvoiceService::class)->issue($plan, $plan->billingTerms()->firstOrFail(), $admin, 'INV-CREDIT-'.uniqid(), '2026-09-01', '2026-09-30', '2026-09-03');
+        $this->post($url, ['reason'=>'Wrong plan', 'confirm'=>1])->assertSessionHasErrors('payment');
+        $this->assertNull($application->fresh()->canceled_at);
+        $this->assertSame(0, $p->remainingAmount());
+    }
+
+    public function test_legacy_backfill_preserves_ledger_and_links(): void
+    {
+        [$p, $admin, $plan, $client] = $this->setupPayment();
+        $posted = app(PaymentService::class)->post($plan, $admin, $p->amount, 'regular', \App\Enums\PaymentMethod::Card,
+            $p->received_at->toDateString(), $client->id, 'square:'.$p->provider_payment_id,
+            \App\Enums\OverpaymentDisposition::Principal, 'legacy-test', processingFeeAmount: $p->processing_fee_amount);
+        $p->update(['payment_id'=>$posted->id, 'applied_by_user_id'=>$admin->id, 'applied_at'=>now()]);
+        $balance = app(FinancialBalanceService::class)->contractBalance($plan);
+        $migration = require database_path('migrations/2026_12_29_120000_create_public_payment_applications.php');
+        $migration->backfill();
+        $this->assertSame(0, $p->remainingAmount());
+        $this->assertSame($p->id, $posted->fresh()->publicPayment->id);
+        $this->assertSame(320, $p->applications()->sole()->processing_fee_amount);
+        $this->assertSame($balance, app(FinancialBalanceService::class)->contractBalance($plan));
+        $this->assertDatabaseCount('payments', 1);
     }
 
     private function activePlanWithInvoice(): array

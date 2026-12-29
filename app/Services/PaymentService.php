@@ -380,6 +380,24 @@ class PaymentService
             return $this->post($lockedPlan, $actor, $amount, 'regular', $method, $receivedDate, externalReference: $externalReference, idempotencyKey: $idempotencyKey, invoiceId: $lockedInvoice->id);
         }, 3);
     }
+    // Called inside the public-allocation cancellation transaction; never contacts the processor.
+    public function retainPublicProcessingFee(Payment $original, User $actor, int $fee, string $key): Payment
+    {
+        $transaction = $this->posting->post($original->financialTransaction->paymentPlan,
+            FinancialTransactionType::Payment, $fee, $original->received_date, FinancialActorType::Administrator, [],
+            actor: $actor, idempotencyKey: $key, description: 'Original public payment processing fee retained',
+            metadata: ['processing_fee_amount'=>$fee]);
+        $payment = Payment::create([
+            'financial_transaction_id'=>$transaction->id, 'payer_client_id'=>$original->payer_client_id,
+            'received_date'=>$original->received_date, 'payment_method'=>$original->payment_method,
+            'external_reference'=>$original->external_reference, 'gross_amount'=>$fee,
+            'current_invoice_amount'=>0, 'overpayment_amount'=>0,
+        ]);
+        PaymentAllocation::create(['payment_id'=>$payment->id, 'allocation_type'=>PaymentAllocationType::ProcessingFee,
+            'amount'=>$fee, 'display_order'=>1]);
+        return $payment;
+    }
+
     public function reverse(Payment $payment, User $actor, string $reason): FinancialTransaction
     {
         return DB::transaction(function () use ($payment, $actor, $reason): FinancialTransaction {

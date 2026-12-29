@@ -11,15 +11,33 @@
 <p>Reference: {{$payment->uuid}}<br>Square payment: {{$payment->provider_payment_id ?: 'Not yet confirmed'}}<br>Environment: {{$payment->environment}}</p>
 @if($payment->status!=='received')<form method="post" action="{{route('admin.public-payments.check',$payment)}}">@csrf<button class="btn btn-outline-brand">Check Square status</button></form><p class="form-text">This checks an existing payment. It never starts another charge. If Square has no payment ID here, verify the reference in Square before resolving the payment.</p>@endif
 <div class="mt-4 mb-4">
-@if($payment->planPayment)
-    @php($linkedPlan = $payment->planPayment->financialTransaction->paymentPlan)
-    <h3>Applied to plan</h3>
+@php($applications = $payment->applications()->with('payment.financialTransaction.paymentPlan', 'appliedBy', 'canceledBy')->orderBy('id')->get())
+<p><strong>Applied to plans:</strong> {{ \App\Support\Money::format($payment->base_amount - $payment->remainingAmount()) }}<br>
+<strong>Remaining unapplied:</strong> {{ \App\Support\Money::format($payment->remainingAmount()) }} (excluding processing fee)</p>
+@foreach($applications as $application)
+    @php($linkedPlan = $application->payment->financialTransaction->paymentPlan)
+    <div class="border-top py-3">
+    <h3>{{ $application->amount > 0 ? 'Applied to plan' : 'Original processing fee retained' }}</h3>
     <p><a href="{{ route('admin.plans.show', $linkedPlan) }}">{{ $linkedPlan->plan_number }} &mdash; {{ $linkedPlan->title }}</a><br>
-    Applied {{ $payment->applied_at?->format('M j, Y g:i A') }} by {{ $payment->appliedBy?->name ?? 'Former administrator' }}.
-    <a href="{{ route('admin.payments.show', $payment->planPayment) }}">View plan payment</a></p>
-    @if($payment->plan_reversed_at)<p><strong>Plan payment: Reversed</strong><br>Reversed when Square accepted the refund request.</p>
-    @elseif(in_array($payment->status, ['refund_pending','refund_failed','refunded'], true))<div class="alert alert-warning">{{ $payment->plan_reversal_error ?: 'Refund accepted. The plan reversal is pending.' }}</div>
+    {{ \App\Support\Money::format($application->amount) }} applied; {{ \App\Support\Money::format($application->processing_fee_amount) }} processing fee recorded.<br>
+    {{ $application->applied_at->format('M j, Y g:i A') }} by {{ $application->appliedBy?->name ?? 'Former administrator' }}.
+    <a href="{{ route('admin.payments.show', $application->payment) }}">View plan payment</a></p>
+    @if($application->canceled_at)
+        <p><strong>Canceled</strong> {{ $application->canceled_at->format('M j, Y g:i A') }} by {{ $application->canceledBy?->name ?? 'Former administrator' }}: {{ $application->cancellation_reason }}</p>
+    @elseif($application->amount > 0 && $payment->status === 'received' && !$payment->actions->contains(fn ($action) => $action->type === 'refund' && $action->status !== 'failed'))
+        <details><summary>Cancel allocation</summary>
+        <p>This only reverses this allocation and restores unapplied funds. It does not refund the card or change other allocations.</p>
+        <form method="post" action="{{ route('admin.public-payments.applications.cancel', [$payment, $application]) }}">@csrf
+            <label class="form-label" for="cancel-reason-{{ $application->id }}">Reason</label>
+            <input id="cancel-reason-{{ $application->id }}" name="reason" class="form-control" maxlength="500" required>
+            <label class="d-block my-2"><input type="checkbox" name="confirm" value="1" required> Cancel this allocation only.</label>
+            <button class="btn btn-outline-danger">Cancel allocation</button>
+        </form></details>
     @endif
+    </div>
+@endforeach
+@if($payment->plan_reversal_error)<div class="alert alert-warning">{{ $payment->plan_reversal_error }}</div>@endif
+@if($applications->isNotEmpty())
     <div class="border-top pt-2 mt-3 small">
         <strong>Dashboard notices</strong>
         @forelse($paymentNotices as $notice)
@@ -33,8 +51,9 @@
         <p class="text-muted mb-0 mt-1">No active dashboard notices for this payment.</p>
         @endforelse
     </div>
-@elseif($payment->status === 'received' && $payment->received_at && !$payment->actions->contains(fn ($action) => $action->type === 'refund' && $action->status !== 'failed'))
-    <a class="btn btn-outline-brand" href="{{ route('admin.public-payments.apply.create', $payment) }}">Apply to client plan</a>
+@endif
+@if($payment->remainingAmount() > 0 && $payment->status === 'received' && $payment->received_at && !$payment->actions->contains(fn ($action) => $action->type === 'refund' && $action->status !== 'failed'))
+    <a class="btn btn-outline-brand" href="{{ route('admin.public-payments.apply.create', $payment) }}">{{ $applications->isEmpty() ? 'Apply to client plan' : 'Apply remaining funds' }}</a>
     <p class="form-text">You can create the client and plan first, then return here to apply this payment.</p>
 @endif
 </div>
