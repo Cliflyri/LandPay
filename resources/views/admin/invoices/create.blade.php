@@ -14,7 +14,18 @@
 <div class="d-flex flex-wrap gap-2 mt-4"><button class="btn btn-outline-brand" type="submit">{{ $preview ? 'Refresh preview' : 'Preview invoice' }}</button>@if($preview && !$preview['existing'])<button class="btn btn-brand" type="submit" formaction="{{route('admin.plans.invoices.store',$plan)}}">Issue invoice</button>@endif @if($preview && $preview['existing'])<a class="btn btn-brand" href="{{route('admin.invoices.show',$preview['existing'])}}">View existing invoice</a>@endif</div>
 </form></div>
 <div class="col-lg-5"><div class="admin-next-card"><h2>Invoice preview</h2>@if(!$preview)<p>Select a billing month to calculate the invoice.</p>@else
-<dl class="payment-preview-summary"><div><dt>Invoice</dt><dd>{{$preview['invoice_number']}}</dd></div><div><dt>Issue date</dt><dd>{{$preview['issue_date']->format('M j, Y')}}</dd></div><div><dt>Due date</dt><dd>{{$preview['due_date']->format('M j, Y')}}</dd></div><div><dt>Scheduled payment</dt><dd>{{\App\Support\Money::format($preview['scheduled_amount'])}}</dd></div>@if($preview['monthly_fee_standard']>0)<div><dt>Monthly service fee</dt><dd>{{\App\Support\Money::format($preview['monthly_fee_standard'])}}</dd></div>@endif @if($preview['monthly_fee_waiver']>0)<div><dt>Fee waived</dt><dd>&minus; {{\App\Support\Money::format($preview['monthly_fee_waiver'])}}</dd></div>@endif<div><dt>Total due</dt><dd>{{\App\Support\Money::format($preview['total'])}}</dd></div></dl>
+<dl class="payment-preview-summary"><div><dt>Invoice</dt><dd>{{$preview['invoice_number']}}</dd></div><div><dt>Issue date</dt><dd>{{$preview['issue_date']->format('M j, Y')}}</dd></div><div><dt>Due date</dt><dd>{{$preview['due_date']->format('M j, Y')}}</dd></div><div><dt>Scheduled payment</dt><dd>{{\App\Support\Money::format($preview['scheduled_amount'])}}</dd></div>@if($preview['monthly_fee_standard']>0)<div><dt>Monthly service fee</dt><dd>{{\App\Support\Money::format($preview['monthly_fee_standard'])}}</dd></div>@endif @if($preview['monthly_fee_waiver']>0)<div><dt>Fee waived</dt><dd>&minus; {{\App\Support\Money::format($preview['monthly_fee_waiver'])}}</dd></div>@endif<div><dt>{{ !$preview['existing'] && $preview['available_credit'] > 0 ? 'Invoice total' : 'Total due' }}</dt><dd>{{\App\Support\Money::format($preview['total'])}}</dd></div>
+@if(!$preview['existing'] && $preview['available_credit'] > 0)
+<div><dt>Available account credit</dt><dd>{{\App\Support\Money::format($preview['available_credit'])}}</dd></div>
+<div><dt>Credit to apply</dt><dd>&minus; {{\App\Support\Money::format($preview['credit_to_apply'])}}</dd></div>
+<div><dt>Amount due after credit</dt><dd>{{\App\Support\Money::format($preview['due_after_credit'])}}</dd></div>
+@if($preview['credit_remaining'] > 0)<div><dt>Credit remaining</dt><dd>{{\App\Support\Money::format($preview['credit_remaining'])}}</dd></div>@endif
+@endif
+</dl>
+@if(!$preview['existing'] && $preview['available_credit'] > 0)
+@if($preview['due_after_credit'] === 0)<p class="alert alert-success mt-3">This invoice will be paid upon issuance using account credit.</p>@endif
+<p class="text-muted mb-0">Credit is rechecked when you issue the invoice.</p>
+@endif
 @if($preview['existing'])<div class="alert alert-info mt-3 mb-0">This billing month has already been issued. Repeated submission will not create a duplicate.</div>@endif
 @endif</div><article class="admin-summary-card mt-4"><span>Contract balance</span><strong>{{\App\Support\Money::format($contractBalance)}}</strong></article></div></div>
 </div></section>

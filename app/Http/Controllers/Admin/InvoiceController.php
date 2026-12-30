@@ -380,7 +380,18 @@ $primaryClientName = $primaryClient?->organization_name
             ->first();
         $invoiceNumber = $existing?->invoice_number ?? $this->nextAvailableInvoiceNumber($invoiceNumberBase);
 
-        return ['existing' => $existing, 'invoice_number_base' => $invoiceNumberBase] + $this->previewValues($plan, $terms, $month, $issueDate, $invoiceNumber, $data);
+        $preview = $this->previewValues($plan, $terms, $month, $issueDate, $invoiceNumber, $data);
+        $availableCredit = max(0, $this->balances->clientCredit($plan));
+        $creditToApply = $existing ? 0 : min($availableCredit, $preview['total']);
+
+        return [
+            'existing' => $existing,
+            'invoice_number_base' => $invoiceNumberBase,
+            'available_credit' => $availableCredit,
+            'credit_to_apply' => $creditToApply,
+            'due_after_credit' => $preview['total'] - $creditToApply,
+            'credit_remaining' => $availableCredit - $creditToApply,
+        ] + $preview;
     }
 
     private function previewValues(PaymentPlan $plan, PaymentPlanBillingTerm $terms, Carbon $month, Carbon $issueDate, string $invoiceNumber, array $data): array
