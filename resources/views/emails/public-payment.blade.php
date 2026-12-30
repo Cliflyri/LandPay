@@ -17,6 +17,7 @@ Processing fee: {{ \App\Support\Money::format($payment->processing_fee_amount) }
 <p>For: {{ $payment->purpose }}</p>
 <p>Reference: {{ $payment->uuid }}<br>Square payment: {{ $payment->provider_payment_id }}</p>
 @if($audience === 'admin')
+@include('admin.public-payments.reservation-details')
 <p>Payer email: {{ $payment->payer_email }}</p>
 <p><a href="{{ rtrim(config('app.url'), '/').'/admin/public-payments/'.$payment->uuid }}">View payment details</a></p>
 @else

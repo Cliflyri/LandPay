@@ -6,7 +6,7 @@ class PublicPayment extends Model
     protected $guarded = ['id'];
     protected function casts(): array
     {
-        return ['base_amount'=>'integer', 'processing_fee_amount'=>'integer', 'amount'=>'integer', 'fee_rules'=>'array', 'received_at'=>'datetime', 'applied_at'=>'datetime', 'plan_reversed_at'=>'datetime'];
+        return ['reservation'=>'array', 'base_amount'=>'integer', 'processing_fee_amount'=>'integer', 'amount'=>'integer', 'fee_rules'=>'array', 'received_at'=>'datetime', 'applied_at'=>'datetime', 'plan_reversed_at'=>'datetime'];
     }
     public function applications() { return $this->hasMany(PublicPaymentApplication::class); }
     public function remainingAmount(): int

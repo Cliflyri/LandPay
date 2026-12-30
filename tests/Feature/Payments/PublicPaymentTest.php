@@ -13,7 +13,7 @@ class PublicPaymentTest extends TestCase
 
     private function configure(): void
     {
-        config(['app.url'=>'https://landpay.mohavedeals.com']);
+        config(['app.url'=>'https://landpay.mohavedeals.com', 'public_payments.reservation_details_url'=>'https://mohavedeals.com/site/reservationDetails']);
         AppSetting::putMany([
             'public_payments_enabled'=>'1','public_payment_methods'=>'card,zelle','public_payment_admin_email'=>'1',
             'admin_notice_email_address'=>'admin@example.com','payment_card_enabled'=>'1','card_provider'=>'square',
@@ -345,4 +345,87 @@ class PublicPaymentTest extends TestCase
             'card_type'=>'CREDIT','waive_processing_fee'=>true])->assertOk()->assertJson(['fee'=>320]);
     }
 
+
+    private function reservationFixture(string $option = 'cash'): array
+    {
+        return ['property_id'=>172,'parcel'=>'30477211','description'=>'Salome property','purchase_option'=>$option,
+            'price'=>599000,'down_payment'=>99900,'document_fee'=>44900,'amount'=>144800];
+    }
+    private ?array $reservationResponse = null;
+    private function fakeReservation(array $details): void
+    {
+        $this->reservationResponse = $details;
+        Http::fake([
+            'mohavedeals.com/site/reservationDetails*'=>fn () => Http::response($this->reservationResponse ?? [], $this->reservationResponse ? 200 : 422),
+            '*/v2/payments'=>function ($request) {
+                return Http::response(['payment'=>['id'=>'reservation-square-1','reference_id'=>$request['reference_id'],
+                    'amount_money'=>$request['amount_money'],'location_id'=>$request['location_id'],'status'=>'COMPLETED',
+                    'card_details'=>['card'=>['card_type'=>'DEBIT']]]]);
+            },
+        ]);
+    }
+    private function reservationQuote(string $option = 'cash'): array
+    {
+        $token = $this->get($this->origin.'/pay/?property_id=172&purchase_option='.$option)->assertOk()->viewData('token');
+        $data = ['token'=>$token,'amount'=>'1448.00','payer_name'=>'Jane Doe','payer_email'=>'jane@example.com',
+            'purpose'=>'Client supplied text must not replace reservation details','card_type'=>'DEBIT'];
+        $quote = $this->postPublic('quote',$data)->assertOk()->json('quote');
+        return ['token'=>$token,'quote'=>$quote,'source_id'=>'test-source'];
+    }
+    public function test_reservation_details_are_locked_saved_and_in_admin_email_but_receipt_is_customer_only(): void
+    {
+        $this->configure();
+        $details = $this->reservationFixture('payments'); $this->fakeReservation($details);
+        $page = $this->get($this->origin.'/pay/?property_id=172&purchase_option=payments')->assertOk()
+            ->assertSee('Reserve this property')->assertSee('1448.00')->assertSee('30477211')->assertSee('data-reservation-locked',false)
+            ->assertSee('Include this reference')->assertDontSee('landpay.mohavedeals.com');
+        $data = $this->reservationQuote('payments');
+        $this->postPublic('charge',$data)->assertOk()->assertJson(['status'=>'received','base'=>144800,'fee'=>0]);
+        $this->postPublic('charge',$data)->assertOk();
+        $payment = PublicPayment::sole();
+        $this->assertSame($details,$payment->reservation);
+        $this->assertStringContainsString('listing #172; parcel 30477211; Payment plan',$payment->purpose);
+        $admin = (new PublicPaymentMail($payment,'admin'))->render();
+        $receipt = (new PublicPaymentMail($payment,'payer'))->render();
+        foreach (['Salome property','172','30477211','Payment plan','999.00','449.00'] as $text) {
+            $this->assertStringContainsString($text,$admin);
+            $this->assertStringContainsString($text,$receipt);
+        }
+        foreach (['landpay','/admin/','Square payment:','Environment:','View payment details'] as $text) {
+            $this->assertStringNotContainsString($text,$receipt);
+        }
+        $this->assertStringContainsString('We will follow up with you to confirm the details.',$receipt);
+        $this->assertStringContainsString('30477211',view('admin.public-payments.reservation-details',compact('payment'))->render());
+        $this->assertDatabaseCount('public_payments',1);
+        $this->assertDatabaseCount('public_payment_emails',2);
+        Http::assertSentCount(5); // page, checkout page, quote, charge validation, one Square charge
+    }
+    public function test_reservation_rejects_changed_amount_and_unavailable_property_before_charging(): void
+    {
+        $this->configure(); $this->fakeReservation($this->reservationFixture());
+        $data = $this->reservationQuote();
+        $this->postPublic('quote',['token'=>$data['token'],'amount'=>'648.00','payer_name'=>'Jane',
+            'payer_email'=>'jane@example.com','purpose'=>'Test','card_type'=>'DEBIT'])->assertUnprocessable()->assertJsonValidationErrors('amount');
+        $this->reservationResponse = null;
+        $this->postPublic('charge',$data)->assertUnprocessable()->assertJsonValidationErrors('reservation');
+        $this->assertDatabaseCount('public_payments',0);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(),'squareup.com'));
+    }
+    public function test_reservation_requires_review_again_when_property_price_changes(): void
+    {
+        $this->configure(); $details=$this->reservationFixture(); $this->fakeReservation($details);
+        $data=$this->reservationQuote();
+        $details['down_payment']=109900; $details['amount']=154800;
+        $this->reservationResponse = $details;
+        $this->postPublic('charge',$data)->assertUnprocessable()->assertJsonValidationErrors('reservation');
+        $this->assertDatabaseCount('public_payments',0);
+    }
+    public function test_invalid_or_unavailable_reservation_never_falls_back_to_general_payment(): void
+    {
+        $this->configure(); Http::fake(['*'=>Http::response([],422)]);
+        $this->get($this->origin.'/pay/?property_id=172&purchase_option=cash')->assertUnprocessable()->assertSee('Property reservation unavailable')->assertDontSee('public-payment-form');
+        $this->get($this->origin.'/pay/?property_id=172&purchase_option=other')->assertUnprocessable();
+        $this->get($this->origin.'/pay/?purchase_option=cash')->assertUnprocessable();
+        $this->assertDatabaseCount('public_payments',0);
+    }
 }

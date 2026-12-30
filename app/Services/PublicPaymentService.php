@@ -12,7 +12,7 @@ class PublicPaymentService
             if ($existing = PublicPayment::where('uuid', $quote['uuid'])->first()) return $existing;
             return DB::transaction(function () use ($quote) {
                 $payment = PublicPayment::firstOrCreate(['uuid'=>$quote['uuid']], [
-                    'payer_name'=>$quote['payer_name'], 'payer_email'=>$quote['payer_email'], 'purpose'=>$quote['purpose'],
+                    'reservation'=>$quote['reservation'] ?? null, 'payer_name'=>$quote['payer_name'], 'payer_email'=>$quote['payer_email'], 'purpose'=>$quote['purpose'],
                     'base_amount'=>$quote['base_amount'], 'processing_fee_amount'=>$quote['processing_fee_amount'],
                     'amount'=>$quote['amount'], 'card_type'=>$quote['card_type'], 'fee_rules'=>$quote['fee_rules'],
                     'environment'=>$quote['environment'], 'location_id'=>$quote['location_id'], 'status'=>'processing',

@@ -1,7 +1,7 @@
 (() => {
     const config = window.publicPaymentConfig, $ = selector => document.querySelector(selector);
     const form = $('#public-payment-form'), message = $('#message'), amount = $('#amount'), pay = $('#pay-button');
-    const storageKey = config.admin ? 'landpay-admin-general-payment' : 'mohavedeals-public-payment';
+    const storageKey = (config.admin ? 'landpay-admin-general-payment' : 'mohavedeals-public-payment') + (config.reservation ? ':' + config.reservation.property_id + ':' + config.reservation.purchase_option : '');
     let token = config.token, card, cardLoading, quote, busy = false, submitted = false;
     const money = cents => (cents / 100).toFixed(2);
     const tell = text => {
@@ -55,14 +55,14 @@
         finally { button.disabled = false; }
     }
     $('#check-status').addEventListener('click',check);
-    $('#new-payment').addEventListener('click',() => { remember(null); location.assign(config.basePath || '/pay/'); });
+    $('#new-payment').addEventListener('click',() => { remember(null); location.assign((config.basePath || '/pay/') + (config.reservation ? '?' + new URLSearchParams(config.reservation) : '')); });
     function reset() {
         if (submitted) return;
         quote = null;
         if (pay) {
             pay.textContent = 'Review payment';
             $('#review').hidden = true; $('#change-payment').hidden = true; $('#card-container').hidden = false;
-            form.querySelectorAll('input,textarea').forEach(input => input.readOnly = false);
+            form.querySelectorAll('input,textarea').forEach(input => input.readOnly = input.hasAttribute('data-reservation-locked'));
             card?.recalculateSize();
         }
     }

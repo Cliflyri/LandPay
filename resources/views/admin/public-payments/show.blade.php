@@ -6,6 +6,7 @@
 @if(session('warning'))<div class="alert alert-warning">{{session('warning')}}</div>@endif
 @if(session('success'))<div class="alert alert-success">{{session('success')}}</div>@endif
 <div class="admin-next-card"><h2>{{$payment->payer_name}}</h2><p>{{$payment->payer_email}}</p><p><strong>Purpose:</strong> {{$payment->purpose}}</p>
+@include('admin.public-payments.reservation-details')
 <p><strong>Status:</strong> {{$payment->status === 'refund_pending' ? 'Refund accepted — processing at Square' : str($payment->status)->replace('_',' ')->title()}}</p>@if($payment->status_message)<p>{{$payment->status_message}}</p>@endif
 <p>Payment: {{\App\Support\Money::format($payment->base_amount)}}<br>Processing fee: {{\App\Support\Money::format($payment->processing_fee_amount)}}<br><strong>Total: {{\App\Support\Money::format($payment->amount)}}</strong></p>
 <p>Reference: {{$payment->uuid}}<br>Square payment: {{$payment->provider_payment_id ?: 'Not yet confirmed'}}<br>Environment: {{$payment->environment}}</p>
