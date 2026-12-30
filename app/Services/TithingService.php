@@ -62,7 +62,7 @@ class TithingService
                     DB::table('tithe_entries')->insert([
                         'financial_transaction_id'=>$transaction->id,
                         'income_date'=>($historical ? $date : $date->max(Carbon::parse($state->started_at)))->toDateString(),
-                        'description'=>($transaction->paymentPlan?->plan_number ?? 'Plan').' ? '.($transaction->description ?? 'Income'),
+                        'description'=>($transaction->paymentPlan?->plan_number ?? 'Plan').' · '.($transaction->description ?? 'Income'),
                         'income'=>$income, 'accrued'=>$accrued, 'remaining'=>$historical ? 0 : $accrued,
                         'historical'=>$historical, 'created_at'=>now(),
                     ]);

@@ -32,9 +32,9 @@
 <h2 class="h4">Income ledger</h2>
 <div class="dashboard-table-card table-responsive"><table class="table align-middle mb-0 tithe-ledger"><thead><tr><th>Date</th><th>Source</th><th class="text-end">Qualifying income</th><th class="text-end">Tithe accrued</th><th class="text-end">Available</th><th>Status</th></tr></thead><tbody>
 @forelse($entries as $entry)
-<tr class="{{ $entry->remaining>0 ? 'tithe-open' : 'tithe-closed' }}"><td class="text-nowrap">{{ $entry->income_date }}</td><td>{{ $entry->description }}<small class="d-block text-muted">Transaction #{{ $entry->financial_transaction_id }}</small></td><td class="text-end">{{ \App\Support\Money::format($entry->income) }}</td><td class="text-end">{{ \App\Support\Money::format($entry->accrued) }}</td><td class="text-end">{{ \App\Support\Money::format($entry->remaining) }}</td><td>
+<tr class="{{ $entry->remaining>0 ? 'tithe-open' : 'tithe-closed' }}"><td class="text-nowrap">{{ $entry->income_date }}</td><td>{{ str_replace(' ? ', ' · ', $entry->description) }}<small class="d-block text-muted">Transaction #{{ $entry->financial_transaction_id }}</small></td><td class="text-end">{{ \App\Support\Money::format($entry->income) }}</td><td class="text-end">{{ \App\Support\Money::format($entry->accrued) }}</td><td class="text-end">{{ \App\Support\Money::format($entry->remaining) }}</td><td>
 @if($entry->reversal_detected_at && !$entry->reviewed_at)
-<form method="post" action="{{ route('admin.tithing.review',$entry->id) }}">@csrf<button class="btn btn-sm btn-outline-brand">Review reversal ? remove {{ \App\Support\Money::format($entry->remaining) }}</button></form>
+<form method="post" action="{{ route('admin.tithing.review',$entry->id) }}">@csrf<button class="btn btn-sm btn-outline-brand">Review reversal &middot; remove {{ \App\Support\Money::format($entry->remaining) }}</button></form>
 @elseif($entry->reviewed_at)Reversal reviewed
 @elseif($entry->remaining>0){{ $entry->remaining<$entry->accrued ? 'Partly recorded' : 'Unrecorded' }}
 @else Recorded @endif
