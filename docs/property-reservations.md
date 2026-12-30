@@ -8,7 +8,7 @@ Use these in the listing Payment Options content:
 
 These are named actions, not files. Existing PayPal `.php` includes retain their original behavior. No listing content or slider is changed automatically. Replace the desired placeholders in the listing editor to opt in.
 
-The buttons open `/pay/?property_id=ID&purchase_option=cash` (or `payments`) on MohaveDeals. The existing public payment application remains customer-facing; no Landpay admin interface is involved.
+The buttons submit to `/page/32?property_id=ID&purchase_option=cash` (or `payments`) on MohaveDeals. This existing theme page embeds `/pay/` with the same reservation parameters, providing the real site header/footer. Without reservation parameters, its existing content remains unchanged. The existing public payment application remains customer-facing; no Landpay admin interface is involved.
 
 ## Authoritative details
 MohaveDeals `site/reservationDetails` returns only public property data, current availability, price, down payment and document fee in cents. Landpay retrieves these at form load, card quote, and before the first charge. If details change, the customer must reopen the property reservation. Unsupported, unpublished, sold, pending, under-contract, coming-soon, and price-on-request listings cannot be reserved online. Cash-only listings reject the payment-plan option. Cash deposits are capped at the purchase price.
