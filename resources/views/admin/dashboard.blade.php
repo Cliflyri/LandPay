@@ -14,6 +14,8 @@
             <p class="mb-0">Review account balances, billing status, and automated reminder activity.</p>
         </div>
 
+        <div class="d-flex flex-column align-items-start align-items-lg-end gap-2">
+            <x-tithe-tally :balance="$tithing['balance']" />
         <div class="dashboard-actions">
             <a class="btn btn-outline-brand" href="{{ route('admin.clients.index') }}">Clients</a>
             <a class="btn btn-outline-brand" href="{{ route('admin.settings.index') }}">Settings</a>
@@ -30,6 +32,7 @@
                 @csrf
                 <button class="btn btn-outline-brand">Sign out</button>
             </form>
+        </div>
         </div>
     </div>
 
